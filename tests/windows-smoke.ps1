@@ -78,5 +78,5 @@ Shot "7-delete"
 Step "keys 37" "keys 13" "wait 700"
 Check "recordings can be deleted" (-not (Test-Path "$data/best.run"))
 
-Step "menu" "keys 38" "keys 13" "wait 1000"
-Check "quit closes the app" $app.HasExited
+Step "menu" "keys 38" "keys 13"
+Check "quit closes the app" $app.WaitForExit(8000)

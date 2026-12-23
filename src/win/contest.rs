@@ -15,6 +15,7 @@ pub struct Contest {
     lit: usize,
     spirit: Spirit,
     rival: String,
+    escape: bool,
     began: Instant,
     waiting_since: Instant,
     over_since: Option<Instant>,
@@ -40,7 +41,13 @@ fn ring(index: usize, scale: f32, lit: bool) -> sprite::Image {
 }
 
 impl Contest {
-    pub fn new(course: Course, rival: String, color: Rgb, screens: &[Screen]) -> Contest {
+    pub fn new(
+        course: Course,
+        rival: String,
+        color: Rgb,
+        screens: &[Screen],
+        escape: bool,
+    ) -> Contest {
         let scales: Vec<f32> = course
             .rings
             .iter()
@@ -58,6 +65,7 @@ impl Contest {
             lit: 0,
             spirit: Spirit::new(color, false),
             rival,
+            escape,
             began: Instant::now(),
             waiting_since: Instant::now(),
             over_since: None,
@@ -87,7 +95,10 @@ impl Contest {
         self.draw(now);
         match self.race.phase {
             Phase::Ready if self.waiting_since.elapsed() >= GIVE_UP_AFTER => Step::Done,
-            Phase::Ready => Step::Say("Rest your mouse on Start. Esc to leave".into()),
+            Phase::Ready if self.escape => {
+                Step::Say("Rest your mouse on Start. Esc to leave".into())
+            }
+            Phase::Ready => Step::Say("Rest your mouse on Start".into()),
             Phase::Countdown { .. } => {
                 self.waiting_since = Instant::now();
                 let left = self.race.seconds_to_go(now).unwrap_or(0).max(1);

@@ -1,12 +1,11 @@
 use crate::screens::{carry, Screen};
 use crate::track::{push_in_order, Sample};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 const RECORD: usize = 9;
 const KEEP_DAYS: usize = 7;
-const KEEP_AGE: i64 = 30;
 
 const MOVE: u8 = 0;
 const CLICK: u8 = 1;
@@ -151,13 +150,15 @@ pub fn append(dir: &Path, day: Day, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let mut file = OpenOptions::new()
         .create(true)
-        .append(true)
+        .truncate(false)
+        .write(true)
         .open(day.file(dir))?;
     let len = file.metadata()?.len();
     let whole = len - len % RECORD as u64;
     if whole != len {
         file.set_len(whole)?;
     }
+    file.seek(SeekFrom::End(0))?;
     file.write_all(bytes).inspect_err(|_| {
         let _ = file.set_len(whole);
     })
@@ -185,21 +186,18 @@ pub fn days_before(dir: &Path, today: Day, now: &[Screen]) -> Vec<(Day, Vec<Samp
 }
 
 pub fn forget_old(dir: &Path, today: Day) {
-    let mut kept = 1;
-    for day in days(dir).into_iter().rev().filter(|d| *d != today) {
-        let age = today.number() - day.number();
-        if (0..=KEEP_AGE).contains(&age) && kept < KEEP_DAYS {
-            kept += 1;
-        } else {
-            let _ = fs::remove_file(day.file(dir));
-        }
+    let past = days(dir).into_iter().rev().filter(|d| *d < today);
+    for day in past.skip(KEEP_DAYS - 1) {
+        let _ = fs::remove_file(day.file(dir));
     }
 }
 
 pub fn forget_all(dir: &Path) -> io::Result<()> {
-    days(dir)
+    let results: Vec<_> = days(dir)
         .into_iter()
-        .try_for_each(|day| fs::remove_file(day.file(dir)))
+        .map(|day| fs::remove_file(day.file(dir)))
+        .collect();
+    results.into_iter().collect()
 }
 
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -269,11 +267,9 @@ mod tests {
     fn survives_a_half_written_record() {
         let dir = temp("torn");
         save(&dir, TODAY, 1);
-        let mut file = OpenOptions::new()
-            .append(true)
-            .open(TODAY.file(&dir))
-            .unwrap();
-        file.write_all(&[7; 4]).unwrap();
+        let mut torn = fs::read(TODAY.file(&dir)).unwrap();
+        torn.extend([7; 4]);
+        fs::write(TODAY.file(&dir), torn).unwrap();
         save(&dir, TODAY, 2);
         assert_eq!(load(&dir, TODAY, &[]), [sample(1), sample(2)]);
         fs::remove_dir_all(dir).unwrap();
@@ -301,8 +297,19 @@ mod tests {
         fs::write(dir.join("0-1-1.ghost"), "mine").unwrap();
         forget_old(&dir, TODAY);
         assert_eq!(days(&dir), (23..=28).map(|d| day(2, d)).collect::<Vec<_>>());
-        forget_old(&dir, day(6, 1));
-        assert!(days(&dir).is_empty());
+        for wrong in [
+            Day {
+                year: 2020,
+                ..TODAY
+            },
+            Day {
+                year: 2031,
+                ..TODAY
+            },
+        ] {
+            forget_old(&dir, wrong);
+            assert_eq!(days(&dir).len(), 6);
+        }
         assert!(dir.join("notes.txt").exists() && dir.join("0-1-1.ghost").exists());
         fs::remove_dir_all(dir).unwrap();
     }

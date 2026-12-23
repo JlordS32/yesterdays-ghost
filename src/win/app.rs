@@ -15,6 +15,7 @@ use ghost::store::{self, Day};
 use ghost::track::Sample;
 use ghost::trail;
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, POINT, SYSTEMTIME};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -27,6 +28,8 @@ const SNOOZE_FOR: Duration = Duration::from_secs(60 * 60);
 const NOTE_FOR: Duration = Duration::from_secs(6);
 const BUSY_FOR: Duration = Duration::from_secs(3);
 const RINGS_APART: f32 = 120.0;
+
+const BEST_RUN: &str = "your best run";
 
 const FAST_MS: u32 = 10;
 const CALM_MS: u32 = 50;
@@ -50,7 +53,10 @@ pub enum Act {
     Quit,
 }
 
+type Drawn = Result<PathBuf, &'static str>;
+
 pub struct App {
+    drawing: Option<Receiver<Drawn>>,
     pub tray: Tray,
     pub taskbar_created: u32,
     hwnd: HWND,
@@ -123,6 +129,7 @@ impl App {
         let settings = saved.unwrap_or_default();
         let now = Instant::now();
         let mut app = App {
+            drawing: None,
             tray: Tray::new(hwnd, &sprite::ghost(1.0, GREY, true)),
             taskbar_created: unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) },
             hwnd,
@@ -152,15 +159,17 @@ impl App {
         app.grab_race_keys();
         app.look_around();
         if first_time {
-            app.banner.queue(
+            let keys = app.settings.keys.label();
+            for text in [
                 "Hi, I'm your ghost. I copy your mouse, one minute late",
-                NOTE_FOR,
-            );
-            app.banner
-                .queue("Tomorrow I'll be you from today", NOTE_FOR);
+                "My menu is by the clock. I may be behind the ^ arrow",
+                "Tomorrow I'll be you from today. Turn on Start with Windows in my menu",
+            ] {
+                app.banner.queue(text, NOTE_FOR);
+            }
             if !app.keys_taken {
-                let text = format!("Press {} to race me", app.settings.keys.label());
-                app.banner.queue(&text, NOTE_FOR);
+                app.banner
+                    .queue(&format!("Press {keys} to race me"), NOTE_FOR);
             }
         } else {
             let status = app.status();
@@ -230,6 +239,7 @@ impl App {
             self.look_around();
         }
         self.watch_mouse(ms);
+        self.collect_picture();
         if now >= self.next_save {
             self.next_save = now + SAVE_EVERY;
             self.save();
@@ -340,34 +350,32 @@ impl App {
         self.dir.join("best.run")
     }
 
-    fn pick_course(&self) -> (Course, String, Option<Day>) {
+    fn pick_course(&self) -> (Course, String, Day) {
         let apart = RINGS_APART * self.main_screen().scale;
         let seen = |s: &Sample| {
             self.screens
                 .iter()
                 .any(|m| m.contains(s.x as i32, s.y as i32))
         };
-        for (day, samples) in &self.past {
-            let Some(course) = Course::build(samples, apart, seen) else {
-                continue;
-            };
-            let best = std::fs::read(self.best_file())
-                .ok()
-                .and_then(|b| Course::read(&b));
-            return match best {
-                Some((d, best)) if d == *day && best.rings == course.rings => {
-                    (best, "your best run".into(), Some(*day))
-                }
-                _ => (course, day_owner(*day, self.recorder.day), Some(*day)),
-            };
-        }
-        match Course::build(&self.recorder.samples, apart, seen) {
-            Some(course) => (course, "today's you".into(), None),
-            None => (
-                Course::practice(&self.main_screen()),
-                "the practice ghost".into(),
-                None,
-            ),
+        let today = self.recorder.day;
+        let build = |samples| Course::build(samples, apart, seen);
+        let (course, rival, day) = self
+            .past
+            .iter()
+            .find_map(|(day, samples)| Some((build(samples)?, day_owner(*day, today), *day)))
+            .or_else(|| Some((build(&self.recorder.samples)?, "today's you".into(), today)))
+            .unwrap_or_else(|| {
+                let practice = Course::practice(&self.main_screen());
+                (practice, "the practice ghost".into(), today)
+            });
+        let best = std::fs::read(self.best_file())
+            .ok()
+            .and_then(|b| Course::read(&b));
+        match best {
+            Some((d, best)) if d == day && best.rings == course.rings => {
+                (best, BEST_RUN.into(), day)
+            }
+            _ => (course, rival, day),
         }
     }
 
@@ -378,14 +386,15 @@ impl App {
         self.leave_race();
         self.spirits.clear();
         let (course, rival, day) = self.pick_course();
-        let color = if rival == "your best run" {
+        let color = if rival == BEST_RUN {
             GOLD
         } else {
             sprite::tint(self.settings.look)
         };
-        self.contest_day = day;
-        self.contest = Some(Contest::new(course, rival, color, &self.screens));
-        unsafe { RegisterHotKey(self.hwnd, LEAVE_KEY, MOD_NOREPEAT, VK_ESCAPE as u32) };
+        self.contest_day = Some(day);
+        let escape =
+            unsafe { RegisterHotKey(self.hwnd, LEAVE_KEY, MOD_NOREPEAT, VK_ESCAPE as u32) != 0 };
+        self.contest = Some(Contest::new(course, rival, color, &self.screens, escape));
     }
 
     pub fn leave_race(&mut self) {
@@ -570,42 +579,63 @@ impl App {
             Ok(()) => "All recordings are deleted",
             Err(_) => "Some recordings could not be deleted. Open the folder to see them",
         };
+        self.settings.streak = 0;
+        self.settings.last_win = None;
+        self.settings.save(&self.dir);
         self.banner.queue(text, NOTE_FOR);
     }
 
     fn save_picture(&mut self, source: Source) {
+        if self.drawing.is_some() {
+            return;
+        }
         let (day, samples) = match source {
             Source::Past(i) => match self.past.get(i) {
-                Some((day, samples)) => (*day, samples),
+                Some((day, samples)) => (*day, samples.clone()),
                 None => return,
             },
-            Source::Today => (self.recorder.day, &self.recorder.samples),
+            Source::Today => (self.recorder.day, self.recorder.samples.clone()),
         };
-        let Some(mut image) = trail::picture(samples, &self.screens) else {
-            return self.banner.queue("No mouse trail to draw yet", NOTE_FOR);
-        };
-        let line = format!(
-            "{}   {}",
-            day.text(),
-            trail::stats(samples, &self.screens).text()
-        );
-        let top = ((image.h - trail::FOOTER) * image.w) as usize;
-        let mut footer = sprite::Image {
-            w: image.w,
-            h: trail::FOOTER,
-            px: image.px.split_off(top),
-        };
-        let mask = text_mask(&line, 46.0, footer.w, footer.h);
-        sprite::stamp(&mut footer, &mask, WHITE);
-        image.px.extend(footer.px);
         let testing = std::env::var_os("GHOST_DIR").is_some();
         let folder = shell::pictures_dir()
             .filter(|_| !testing)
             .unwrap_or(self.dir.clone());
         let path = folder.join(format!("Mouse trail {}.png", day.text()));
-        match trail::write_png(&image, &path) {
-            Ok(()) => shell::open(&path),
-            Err(_) => self.banner.queue("Couldn't save the picture", NOTE_FOR),
+        let screens = self.screens.clone();
+        let (done, drawing) = channel();
+        std::thread::spawn(move || {
+            let _ = done.send(draw_picture(day, &samples, &screens, path));
+        });
+        self.drawing = Some(drawing);
+        self.banner.queue("Drawing your mouse trail", BUSY_FOR);
+    }
+
+    fn collect_picture(&mut self) {
+        let result = match self.drawing.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => return,
+            Some(Ok(result)) => result,
+            Some(Err(TryRecvError::Disconnected)) => Err("Couldn't draw the picture"),
+        };
+        self.drawing = None;
+        match result {
+            Ok(path) => shell::open(&path),
+            Err(text) => self.banner.queue(text, NOTE_FOR),
         }
     }
+}
+
+fn draw_picture(day: Day, samples: &[Sample], screens: &[Screen], path: PathBuf) -> Drawn {
+    let mut image = trail::picture(samples, screens).ok_or("No mouse trail to draw yet")?;
+    let line = format!("{}   {}", day.text(), trail::stats(samples, screens).text());
+    let top = ((image.h - trail::FOOTER) * image.w) as usize;
+    let mut footer = sprite::Image {
+        w: image.w,
+        h: trail::FOOTER,
+        px: image.px.split_off(top),
+    };
+    let mask = text_mask(&line, 46.0, footer.w, footer.h);
+    sprite::stamp(&mut footer, &mask, WHITE);
+    image.px.extend(footer.px);
+    trail::write_png(&image, &path).map_err(|_| "Couldn't save the picture")?;
+    Ok(path)
 }

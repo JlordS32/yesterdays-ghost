@@ -189,12 +189,14 @@ impl Race {
                 let left = self.course.rings.len() - self.next;
                 let (ghost, ran) = (self.course.ghost_time(), now - since);
                 self.run.push(at(ran, player));
-                if left == 0 {
+                if left == 0 && ran < ghost {
                     self.phase = Phase::Won {
                         ahead_ms: ghost.saturating_sub(ran),
                     };
                 } else if ran >= ghost {
-                    self.phase = Phase::Lost { rings_left: left };
+                    self.phase = Phase::Lost {
+                        rings_left: left.max(1),
+                    };
                 }
             }
             _ => {}
@@ -361,5 +363,13 @@ mod tests {
         for (i, ring) in c.rings.iter().enumerate() {
             assert_eq!(position(&c.path, i as f64 * 700.0), Some(*ring));
         }
+    }
+
+    #[test]
+    fn finishing_after_the_ghost_is_not_a_win() {
+        let mut r = started();
+        r.update(4500, (600.0, 0.0));
+        assert!(matches!(r.phase, Phase::Lost { .. }));
+        assert!(r.winning_run().is_none());
     }
 }

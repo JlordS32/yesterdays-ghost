@@ -27,7 +27,8 @@ It's 10:42. Yesterday at 10:42 you were clicking around a spreadsheet. So is you
 
 1. Download the zip from [Releases](https://github.com/JlordS32/yesterdays-ghost/releases) and unzip it anywhere.
 2. Run `yesterdays-ghost.exe`. There is nothing to install.
-3. A ghost appears next to the clock. Click it for everything else.
+3. Click the ghost by the clock for the menu. Windows may tuck it behind the <kbd>^</kbd> arrow, so drag it out to keep it in sight.
+4. Turn on **Start with Windows** in the menu, so there is always a yesterday.
 
 The app isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
 
@@ -60,7 +61,7 @@ Pick **Haunted by**, then **The whole week at once**, and every day you have kep
   <img src="assets/readme/trail.png" alt="A day of mouse movement drawn as glowing lines, with gold dots for clicks" width="800">
 </p>
 
-**Save a mouse trail picture** draws a whole day, blue in the morning to gold at night, with how far your mouse went.
+**Save a mouse trail picture** draws a whole day, from blue when you started to gold when you stopped, with how far your mouse went.
 
 ## The menu
 
@@ -70,7 +71,7 @@ Pick **Haunted by**, then **The whole week at once**, and every day you have kep
 | **Haunted by** | Yesterday, you one minute ago, or the whole week |
 | **Looks** | Four colours, three sizes, trail on or off |
 | **Record my mouse** | Turn it off and the ghost by the clock falls asleep |
-| **Delete all recordings** | Everything, at once |
+| **Delete all recordings** | Every recording, your best run and your streak. Pictures you saved stay. |
 | **Race keys** | If another app already uses Ctrl+Alt+G |
 | **Start with Windows** | So there is always a yesterday |
 
@@ -78,7 +79,7 @@ Pick **Haunted by**, then **The whole week at once**, and every day you have kep
 
 Where your mouse was, when you clicked, and the size of your screens. That's all.
 
-It never records keys, window names, or what is on the screen. There is no internet code in the app. Recordings stay in `%LOCALAPPDATA%\YesterdaysGhost`, which holds the last seven days you used your PC and nothing older than 30 days.
+It never records keys, window names, or what is on the screen. There is no internet code in the app. Recordings stay in `%LOCALAPPDATA%\YesterdaysGhost`, which holds the last seven days you used your PC. Older ones are deleted.
 
 A trail picture shows where you moved and clicked, but not what you clicked on.
 
@@ -102,4 +103,4 @@ A trail picture shows where you moved and clicked, but not what you clicked on.
 
 ---
 
-MIT licence. The pictures above show the real app on a made-up desktop with made-up recordings.
+MIT licence. The screenshots show the real app on a made-up desktop with made-up recordings.

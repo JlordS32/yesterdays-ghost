@@ -1,0 +1,17 @@
+Yesterday's Ghost
+A see-through ghost cursor that does today what your mouse did yesterday.
+
+1. Run yesterdays-ghost.exe. There is nothing to install.
+   If Windows says it protected your PC, choose More info, then Run anyway.
+2. Click the ghost by the clock for the menu. It may be behind the ^ arrow.
+3. Turn on Start with Windows in the menu, so there is always a yesterday.
+
+Press Ctrl+Alt+G to race your ghost. Esc leaves the race.
+
+It records where your mouse was and when you clicked, never keys or the screen.
+Recordings stay on this PC, in %LOCALAPPDATA%\YesterdaysGhost.
+
+To remove it, turn off Start with Windows, choose Delete all recordings, quit,
+and delete this folder.
+
+https://github.com/JlordS32/yesterdays-ghost

@@ -55,7 +55,7 @@ Each day is one file named like `2026-12-23.ghost`, made of 9-byte records, litt
 
 A layout is written before the first sample after a start, a new day, or a change of monitors.
 
-A crash can leave part of a record at the end of a file, which would shift everything after it, so the leftover is cut off before the next write.
+A crash can leave part of a record at the end of a file, which would shift everything after it, so the leftover is cut off before the next write. The file is opened for writing rather than appending, because Windows refuses to shorten a file opened for appending.
 
 ### When the clock steps back
 
@@ -63,7 +63,7 @@ This happens when summer time ends, or when a wrong clock is corrected. The new 
 
 ### Forgetting
 
-The newest seven recorded days are kept, counting today, and nothing older than 30 days. Only files whose name is exactly a date plus `.ghost` are ever deleted.
+The newest seven recorded days are kept, counting today. The rule counts days instead of measuring age, and leaves days after today alone, so a wrong clock can't wipe everything. Only files whose name is exactly a date plus `.ghost` are ever deleted.
 
 ## Replaying
 
@@ -83,13 +83,13 @@ The ghost hides while an app is full screen, using the same signal Windows uses 
 
 The course comes from the newest past day that has enough clicks, then from today, and then from a built-in practice course.
 
-A winning run is saved in `best.run` with its day and rings. It becomes the ghost as long as that same course comes up.
+A winning run is saved in `best.run` with its day and rings. It becomes the ghost as long as that same course comes up. Reaching the last ring at the same moment as the ghost, or later, is a loss.
 
 The player's path between two readings counts as a line, so a fast swipe through a ring is not missed. Esc is taken over only while a race is on.
 
 ## The trail picture
 
-Lines are added up as light, so places you pass often glow brighter. Colour runs from the first sample of the day to the last. The distance assumes 96 dots per inch at 100% scaling, so it is an estimate.
+Lines are added up as light, so places you pass often glow brighter. Colour runs from the first sample of the day to the last. The distance assumes 96 dots per inch at 100% scaling, so it is an estimate. A busy day takes a few seconds to draw, so it happens off the main thread and the ghost keeps moving.
 
 ## Drawing
 

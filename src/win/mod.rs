@@ -47,7 +47,8 @@ fn open_menu(hwnd: HWND) {
             DestroyWindow(hwnd);
         },
         Some(Act::Forget) => {
-            let question = "Delete every recording and your best run? This can't be undone.";
+            let question =
+                "Delete every recording, your best run and your streak? This can't be undone.";
             if shell::confirm(hwnd, question) {
                 with_app(App::forget);
             }
@@ -96,7 +97,7 @@ pub fn run() {
         let _only_one = CreateMutexW(null(), 0, wide("YesterdaysGhostRunning").as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let text =
-                wide("Yesterday's Ghost is already running. Look for the ghost next to the clock.");
+                wide("Yesterday's Ghost is already running. Look for the ghost by the clock. It may be behind the ^ arrow.");
             let style = MB_OK | MB_ICONINFORMATION;
             MessageBoxW(
                 null_mut(),
