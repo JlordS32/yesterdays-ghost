@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-5aa6ff" alt="MIT licence"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-9d7aff" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/made%20with-Rust-ff7a59" alt="Made with Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-b0d6ff" alt="MIT licence"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-cfb0ff" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/made%20with-Rust-ffbd94" alt="Made with Rust">
   <a href="https://github.com/JlordS32/yesterdays-ghost/actions/workflows/test.yml"><img src="https://github.com/JlordS32/yesterdays-ghost/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
 </p>
 
