@@ -1,5 +1,5 @@
 use crate::screens::{nearest, Screen};
-use crate::sprite::{Image, Rgb, GOLD};
+use crate::sprite::{ghost, pack, Image, Rgb, GHOST_TIP, GOLD, NIGHT};
 use crate::track::Sample;
 use std::io;
 use std::path::Path;
@@ -8,7 +8,8 @@ pub const FOOTER: i32 = 130;
 const WIDTH: i32 = 1920;
 const JOIN_MS: u32 = 200;
 const JOIN_PX: f32 = 80.0;
-const NIGHT: Rgb = (0.055, 0.065, 0.14);
+const GHOST_ZOOM: f32 = 2.2;
+const KEY_WIDE: i32 = 420;
 const HOURS: [Rgb; 4] = [
     (0.35, 0.65, 1.0),
     (0.62, 0.48, 1.0),
@@ -114,12 +115,14 @@ pub fn picture(samples: &[Sample], screens: &[Screen]) -> Option<Image> {
         let steps = ((bx - ax).hypot(by - ay) / 0.8).ceil().max(1.0);
         for i in 0..steps as i32 {
             let f = i as f32 / steps;
-            light.add(ax + (bx - ax) * f, ay + (by - ay) * f, 2.0, 0.28, color(b));
+            let (x, y) = (ax + (bx - ax) * f, ay + (by - ay) * f);
+            light.add(x, y, 7.0, 0.012, color(b));
+            light.add(x, y, 2.0, 0.28, color(b));
         }
     }
     for s in samples.iter().filter(|s| s.click) {
         let (x, y) = spot(s);
-        light.add(x, y, 9.0, 0.25, GOLD);
+        light.add(x, y, 14.0, 0.1, GOLD);
         light.add(x, y, 3.0, 1.2, GOLD);
     }
 
@@ -136,15 +139,45 @@ pub fn picture(samples: &[Sample], screens: &[Screen]) -> Option<Image> {
         })
         .collect();
     px.resize((WIDTH * (h + FOOTER)) as usize, opaque(NIGHT));
-    Some(Image {
+    let mut image = Image {
         w: WIDTH,
         h: h + FOOTER,
         px,
-    })
+    };
+    let left_at = (WIDTH - KEY_WIDE) / 2;
+    for x in 0..KEY_WIDE {
+        for y in h + 14..h + 19 {
+            let color = hour_color(x as f32 / KEY_WIDE as f32);
+            image.px[(y * WIDTH + left_at + x) as usize] = opaque(color);
+        }
+    }
+    let end = spot(samples.last()?);
+    lay(&mut image, &ghost(GHOST_ZOOM, hour_color(1.0), true), end);
+    Some(image)
+}
+
+fn lay(under: &mut Image, mark: &Image, (x, y): (f32, f32)) {
+    let left = (x - GHOST_TIP.0 * GHOST_ZOOM).round() as i32;
+    let top = (y - GHOST_TIP.1 * GHOST_ZOOM).round() as i32;
+    for my in 0..mark.h {
+        for mx in 0..mark.w {
+            let (px, py) = (left + mx, top + my);
+            if px < 0 || py < 0 || px >= under.w || py >= under.h {
+                continue;
+            }
+            let over = mark.px[(my * mark.w + mx) as usize];
+            let keep = 255 - (over >> 24);
+            let pixel = &mut under.px[(py * under.w + px) as usize];
+            let blend = |shift: u32| {
+                ((over >> shift & 255) + (*pixel >> shift & 255) * keep / 255).min(255) << shift
+            };
+            *pixel = blend(24) | blend(16) | blend(8) | blend(0);
+        }
+    }
 }
 
 fn opaque(color: Rgb) -> u32 {
-    crate::sprite::pack(color, 1.0)
+    pack(color, 1.0)
 }
 
 pub fn write_png(image: &Image, path: &Path) -> io::Result<()> {

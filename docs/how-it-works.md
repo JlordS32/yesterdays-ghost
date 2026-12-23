@@ -89,8 +89,10 @@ The player's path between two readings counts as a line, so a fast swipe through
 
 ## The trail picture
 
-Lines are added up as light, so places you pass often glow brighter. Colour runs from the first sample of the day to the last. The distance assumes 96 dots per inch at 100% scaling, so it is an estimate. A busy day takes a few seconds to draw, so it happens off the main thread and the ghost keeps moving.
+Lines are added up as light, so places you pass often glow brighter. Colour runs from the first sample of the day to the last, the short bar above the text is the key, and a ghost sits where the day stopped. The distance assumes 96 dots per inch at 100% scaling, so it is an estimate. A busy day takes a few seconds to draw, so it happens off the main thread and the ghost keeps moving.
 
 ## Drawing
 
 Every visible thing is its own small see-through window that mouse clicks pass through. Moving a small window is cheap, while redrawing a full-screen one 60 times a second is not. The shapes are drawn in code at the scale of the monitor they are on.
+
+Motion never redraws a picture. A click ripple is three rings drawn ahead of time and shown one after another, and the glow around the next race ring only changes how see-through it is.

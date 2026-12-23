@@ -1,6 +1,6 @@
 use super::layer::{text_mask, text_width, Layer};
 use ghost::screens::Screen;
-use ghost::sprite::{self, WHITE};
+use ghost::sprite::{self, MARK, WHITE};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -59,10 +59,16 @@ impl Banner {
 
     fn show(&mut self, text: &str, screen: &Screen, avoid: &[(f32, f32)], until: Option<Instant>) {
         let room = screen.w as f32 / screen.scale - 40.0;
-        let wide = text_width(text, 100.0) * TEXT / 100.0 + 56.0;
+        let wide = text_width(text, 100.0) * TEXT / 100.0 + MARK + 56.0;
         let scale = screen.scale * (room / wide).min(1.0);
         let mut image = sprite::pill(wide, HEIGHT, scale);
-        let mask = text_mask(text, TEXT * scale, image.w, image.h);
+        let skip = (MARK * scale).round() as i32;
+        let words = text_mask(text, TEXT * scale, image.w - skip, image.h);
+        let mut mask = Vec::with_capacity(image.px.len());
+        for row in words.chunks((image.w - skip) as usize) {
+            mask.extend(std::iter::repeat_n(0, skip as usize));
+            mask.extend_from_slice(row);
+        }
         sprite::stamp(&mut image, &mask, WHITE);
         let x = screen.x as f32 + screen.w as f32 / 2.0;
         let clear = 40.0 * screen.scale;

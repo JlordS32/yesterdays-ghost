@@ -2,15 +2,17 @@ use super::layer::{text_mask, Layer};
 use super::spirit::Spirit;
 use ghost::race::{Course, Phase, Race};
 use ghost::screens::{nearest, Screen};
-use ghost::sprite::{self, Rgb, GOLD, PALE, RING_REACH, WHITE};
+use ghost::sprite::{self, Rgb, GOLD, INK, PALE, RING_REACH, WHITE};
 use std::time::{Duration, Instant};
 
 const RESULT_FOR: Duration = Duration::from_secs(8);
 const GIVE_UP_AFTER: Duration = Duration::from_secs(60);
+const BREATH_MS: f32 = 900.0;
 
 pub struct Contest {
     race: Race,
     rings: Vec<Layer>,
+    halo: Layer,
     scales: Vec<f32>,
     lit: usize,
     spirit: Spirit,
@@ -30,13 +32,13 @@ pub enum Step {
 }
 
 fn ring(index: usize, scale: f32, lit: bool) -> sprite::Image {
-    let mut image = sprite::ring(scale, if lit { GOLD } else { PALE });
+    let mut image = sprite::ring(scale, if lit { GOLD } else { PALE }, lit);
     let (text, size) = match index {
-        0 => ("Start".to_string(), 15.0),
-        n => (n.to_string(), 24.0),
+        0 => ("Start".to_string(), if lit { 17.0 } else { 15.0 }),
+        n => (n.to_string(), if lit { 30.0 } else { 24.0 }),
     };
     let mask = text_mask(&text, size * scale, image.w, image.h);
-    sprite::stamp(&mut image, &mask, WHITE);
+    sprite::stamp(&mut image, &mask, if lit { INK } else { WHITE });
     image
 }
 
@@ -60,6 +62,7 @@ impl Contest {
                 .enumerate()
                 .map(|(i, s)| Layer::new(&ring(i, *s, i == 0)))
                 .collect(),
+            halo: Layer::new(&sprite::halo(scales[0])),
             scales,
             race: Race::new(course, reach),
             lit: 0,
@@ -135,6 +138,7 @@ impl Contest {
             self.lit = next;
             if next < self.rings.len() {
                 self.rings[next].set(&ring(next, self.scales[next], true));
+                self.halo.set(&sprite::halo(self.scales[next]));
             }
         }
         for (i, (layer, at)) in self
@@ -147,10 +151,17 @@ impl Contest {
             let alpha = match i.checked_sub(next) {
                 None => 0.0,
                 Some(0) => 1.0,
-                Some(1) => 0.85,
-                Some(_) => 0.6,
+                Some(1) => 0.8,
+                Some(_) => 0.5,
             };
             layer.center(at.0, at.1, alpha);
+        }
+        match self.race.course.rings.get(next) {
+            Some(at) => {
+                let breath = (now as f32 / BREATH_MS * std::f32::consts::TAU).sin();
+                self.halo.center(at.0, at.1, 0.6 + 0.4 * breath);
+            }
+            None => self.halo.hide(),
         }
         let waiting = matches!(self.race.phase, Phase::Ready | Phase::Countdown { .. });
         let alpha = if waiting { 0.6 } else { 1.0 };
