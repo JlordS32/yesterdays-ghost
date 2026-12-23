@@ -99,7 +99,7 @@ pub fn encode_screens(t: u32, screens: &[Screen]) -> Vec<u8> {
 pub fn decode(bytes: &[u8], now: &[Screen]) -> Vec<Sample> {
     let mut samples = Vec::with_capacity(bytes.len() / RECORD);
     let mut before: Vec<Screen> = Vec::new();
-    for b in bytes.chunks_exact(RECORD) {
+    for b in bytes.as_chunks::<RECORD>().0 {
         let t = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         let x = i16::from_le_bytes([b[4], b[5]]);
         let y = i16::from_le_bytes([b[6], b[7]]);
