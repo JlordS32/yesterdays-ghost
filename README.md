@@ -1,24 +1,105 @@
-# Yesterday's Ghost
+<p align="center">
+  <img src="assets/readme/banner.png" alt="Yesterday's Ghost. Your mouse, haunted by you." width="800">
+</p>
 
-A see-through ghost cursor that replays what your mouse did yesterday, at the same time of day, while you work. Press Ctrl+Alt+G to race it.
+<p align="center">
+  <b>A see-through ghost cursor that does today what your mouse did yesterday. You can race it.</b>
+</p>
 
-## Try it
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-5aa6ff" alt="MIT licence"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-9d7aff" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/made%20with-Rust-ff7a59" alt="Made with Rust">
+  <a href="https://github.com/JlordS32/yesterdays-ghost/actions/workflows/test.yml"><img src="https://github.com/JlordS32/yesterdays-ghost/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+</p>
 
-Run `yesterdays-ghost.exe`. A small ghost appears next to the clock. On the first day there is no yesterday yet, so your ghost is you, one minute ago.
+<p align="center">
+  <a href="#get-it">Get it</a> · <a href="#race-yourself">Race yourself</a> · <a href="#your-day-as-a-picture">Pictures</a> · <a href="#what-it-records">Privacy</a> · <a href="#docs">Docs</a>
+</p>
 
-Click the ghost next to the clock for the menu: race, hide the ghost, stop recording, start with Windows, open the recordings folder, quit.
+<p align="center">
+  <img src="assets/readme/haunt.gif" alt="A small ghost cursor wanders and clicks around a desktop while the real cursor works" width="800">
+</p>
 
-## The race
+It's 10:42. Yesterday at 10:42 you were clicking around a spreadsheet. So is your ghost.
 
-The course is your fastest streak of clicks from the recording, with long pauses cut out. Rest your mouse on Start, wait for the countdown, then touch the rings in order before your ghost finishes. You never have to click, so nothing on your desktop gets pressed.
+## Get it
 
-## Your recordings
+1. Download the zip from [Releases](https://github.com/JlordS32/yesterdays-ghost/releases) and unzip it anywhere.
+2. Run `yesterdays-ghost.exe`. There is nothing to install.
+3. A ghost appears next to the clock. Click it for everything else.
 
-The app saves where your mouse was and when you clicked. It does not save keys, window names or pictures of the screen, and it has no internet code. The files stay in `%LOCALAPPDATA%\YesterdaysGhost`, and only the newest seven days are kept.
+The app isn't signed yet, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
+
+On the first day there is no yesterday, so your ghost copies you one minute late.
+
+## Race yourself
+
+<p align="center">
+  <img src="assets/readme/race.gif" alt="Numbered rings appear on the desktop and the player beats the ghost through them" width="800">
+</p>
+
+Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd>. The rings are your fastest streak of clicks from yesterday, and the ghost runs them just as you did, with long pauses cut out.
+
+- Rest your mouse on **Start**, then touch the rings in order. You never click, so nothing on your desktop gets pressed.
+- Win, and that run becomes the ghost to beat.
+- Win on days in a row to grow a streak.
+- <kbd>Esc</kbd> leaves the race.
+
+## Invite the whole week
+
+<p align="center">
+  <img src="assets/readme/week.png" alt="Four ghosts in different colours on one desktop" width="800">
+</p>
+
+Pick **Haunted by**, then **The whole week at once**, and every day you have kept comes along in its own colour.
+
+## Your day as a picture
+
+<p align="center">
+  <img src="assets/readme/trail.png" alt="A day of mouse movement drawn as glowing lines, with gold dots for clicks" width="800">
+</p>
+
+**Save a mouse trail picture** draws a whole day, blue in the morning to gold at night, with how far your mouse went.
+
+## The menu
+
+| | |
+| --- | --- |
+| **Hide for an hour** | For meetings. The ghost also hides by itself while an app is full screen. |
+| **Haunted by** | Yesterday, you one minute ago, or the whole week |
+| **Looks** | Four colours, three sizes, trail on or off |
+| **Record my mouse** | Turn it off and the ghost by the clock falls asleep |
+| **Delete all recordings** | Everything, at once |
+| **Race keys** | If another app already uses Ctrl+Alt+G |
+| **Start with Windows** | So there is always a yesterday |
+
+## What it records
+
+Where your mouse was, when you clicked, and the size of your screens. That's all.
+
+It never records keys, window names, or what is on the screen. There is no internet code in the app. Recordings stay in `%LOCALAPPDATA%\YesterdaysGhost`, which holds the last seven days you used your PC and nothing older than 30 days.
+
+A trail picture shows where you moved and clicked, but not what you clicked on.
 
 ## Docs
 
 - [How it works](docs/how-it-works.md)
-- [Development](docs/development.md)
+- [Development and releasing](docs/development.md)
+- [Plan](docs/plan.md), with macOS and Linux
+- [Changelog](CHANGELOG.md)
 
-MIT licence.
+## Star history
+
+<p align="center">
+  <a href="https://www.star-history.com/#JlordS32/yesterdays-ghost&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/image?repos=JlordS32/yesterdays-ghost&type=date&theme=dark&legend=top-left">
+      <img src="https://api.star-history.com/image?repos=JlordS32/yesterdays-ghost&type=date&legend=top-left" alt="Star history" width="700">
+    </picture>
+  </a>
+</p>
+
+---
+
+MIT licence. The pictures above show the real app on a made-up desktop with made-up recordings.

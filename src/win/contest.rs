@@ -136,8 +136,8 @@ impl Contest {
             let alpha = match i.checked_sub(next) {
                 None => 0.0,
                 Some(0) => 1.0,
-                Some(1) => 0.75,
-                Some(_) => 0.45,
+                Some(1) => 0.85,
+                Some(_) => 0.6,
             };
             layer.center(at.0, at.1, alpha);
         }

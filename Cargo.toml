@@ -1,6 +1,6 @@
 [package]
 name = "yesterdays-ghost"
-version = "0.9.0"
+version = "1.0.0"
 repository = "https://github.com/JlordS32/yesterdays-ghost"
 edition = "2021"
 description = "A see-through ghost cursor that replays what your mouse did yesterday. You can race it."

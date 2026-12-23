@@ -126,7 +126,7 @@ pub fn ghost(scale: f32, body: Rgb, awake: bool) -> Image {
 pub fn dot(scale: f32, color: Rgb) -> Image {
     Image::draw(14.0, 14.0, scale, |(x, y)| {
         let d = (x - 7.0).hypot(y - 7.0) / 7.0;
-        (color, (1.0 - d).max(0.0).sqrt() * 0.7)
+        (mix(color, INK, 0.3), (1.0 - d).max(0.0).sqrt() * 0.7)
     })
 }
 
@@ -147,7 +147,7 @@ pub fn ring(scale: f32, color: Rgb) -> Image {
         let d = (x - RING / 2.0).hypot(y - RING / 2.0);
         let line = cover((d - RING_REACH).abs() - 2.0, scale);
         let edge = cover((d - RING_REACH).abs() - 3.4, scale);
-        let fill = cover(d - RING_REACH, scale) * 0.55;
+        let fill = cover(d - RING_REACH, scale) * 0.8;
         (mix(INK, color, line), edge.max(fill))
     })
 }

@@ -7,38 +7,73 @@ The code has no comments. This page holds the reasons.
 | File | Job |
 | --- | --- |
 | `src/track.rs` | What a sample is, and where the ghost stands at any moment |
-| `src/store.rs` | Reading, writing and forgetting daily recordings |
+| `src/store.rs` | The recording format, and saving, loading and forgetting days |
+| `src/recorder.rs` | Which mouse readings are worth keeping, and saving them |
+| `src/screens.rs` | Moving a recording onto the screens you have now |
+| `src/haunt.rs` | Who haunts you right now, and saying so |
 | `src/race.rs` | Building a course and running a race |
+| `src/trail.rs` | A day as a picture, and its distance |
+| `src/settings.rs` | Choices, the settings file and the win streak |
 | `src/sprite.rs` | Drawing the ghost, rings, trail and banner shapes |
-| `src/win/mod.rs` | Start-up, the message loop, the hotkey |
-| `src/win/app.rs` | The app: record, replay, race, menu actions |
+| `src/win/mod.rs` | Start-up, the message loop, the hotkeys |
+| `src/win/app.rs` | The app: ties the parts together and answers the menu |
+| `src/win/spirit.rs` | One ghost on the desktop, with its trail and click ripple |
+| `src/win/contest.rs` | A race on the desktop |
+| `src/win/banner.rs` | Messages, and finding a free spot for them |
 | `src/win/layer.rs` | See-through windows and text |
-| `src/win/shell.rs` | Tray icon, menu, start with Windows, open folder |
+| `src/win/monitors.rs` | Listing the monitors |
+| `src/win/shell.rs` | Tray icon, menu, start with Windows, folders, full-screen check |
 
-The first four have no Windows code, so their tests run on any system.
+Everything outside `src/win` has no Windows code, so its tests run on any system.
 
 ## Recording
 
-A timer asks Windows for the mouse position about 64 times a second. A sample is kept when the mouse moved and 30 ms have passed, or when a button was pressed. There is no keyboard or mouse hook, so the app can't slow input down.
+A timer reads the mouse position about 64 times a second while something is happening, 20 times a second when all is still, and twice a second when both the ghost and recording are off. A sample is kept when the mouse moved and 30 ms have passed, or when a button was pressed. There is no keyboard or mouse hook, so the app can't slow input down.
 
-Each day is one file named like `2026-12-23.ghost`. A sample is 9 bytes, little endian:
+Recording rests while an app is full screen. Games often hold the pointer in one place, which would only record noise.
+
+Samples are written every 5 seconds. If that fails, they wait in memory and are tried again, even past midnight.
+
+### File format
+
+Each day is one file named like `2026-12-23.ghost`, made of 9-byte records, little endian:
 
 | Bytes | Meaning |
 | --- | --- |
 | 4 | Milliseconds since local midnight |
-| 2 | X, signed |
-| 2 | Y, signed |
-| 1 | 1 if a button was pressed, else 0 |
+| 2 | X, or a screen's left edge or width |
+| 2 | Y, or a screen's top edge or height |
+| 1 | Kind |
 
-Samples are written every 5 seconds. A crash can leave half a sample at the end of a file, which would shift everything after it, so the leftover is cut off before the next write. Samples are sorted when loaded, because the clock can step back.
+| Kind | Meaning |
+| --- | --- |
+| 0 | The mouse moved |
+| 1 | A button was pressed |
+| 2 | Position of the first screen in a new layout |
+| 3 | Position of another screen in that layout |
+| 4 | Size of the screen before it |
 
-The newest seven recorded days are kept. Only files whose name is exactly a date plus `.ghost` are ever deleted.
+A layout is written before the first sample after a start, a new day, or a change of monitors.
+
+A crash can leave part of a record at the end of a file, which would shift everything after it, so the leftover is cut off before the next write.
+
+### When the clock steps back
+
+This happens when summer time ends, or when a wrong clock is corrected. The new samples replace the older ones that came later in the day, so the samples are always in time order and recording never stops.
+
+### Forgetting
+
+The newest seven recorded days are kept, counting today, and nothing older than 30 days. Only files whose name is exactly a date plus `.ghost` are ever deleted.
 
 ## Replaying
 
-The ghost comes from the latest day before today that has a recording, so on Monday it may be Friday's. It is placed where the mouse was at this time of day. Between samples it glides. During a pause it holds still, fades out after 4 seconds, and fades back in just before it moves again.
+"Yesterday" is the newest past day with something within 5 minutes of this time of day. So Monday can bring back Friday, and a late start yesterday doesn't mean an empty morning. When no day fits, the ghost is you, one minute ago.
 
-On the first day the ghost follows today's recording, one minute late.
+Between samples the ghost glides. During a pause it holds still, fades out after 4 seconds, and fades back in just before it moves again.
+
+If the screen a sample was recorded on is still there, nothing changes. If not, the position is stretched onto the screen that now covers the middle of the old one, or onto the main screen.
+
+The ghost hides while an app is full screen, using the same signal Windows uses to hold back notifications.
 
 ## The race
 
@@ -46,8 +81,16 @@ On the first day the ghost follows today's recording, one minute late.
 2. Clicks closer than 120 px to the last ring, or off every screen, are skipped.
 3. The fastest streak of nine rings becomes the course. Four is the fewest.
 
-The ghost runs its real recorded path at its real speed. The player's path between two readings counts as a line, so a fast swipe through a ring is not missed.
+The course comes from the newest past day that has enough clicks, then from today, and then from a built-in practice course.
+
+A winning run is saved in `best.run` with its day and rings. It becomes the ghost as long as that same course comes up.
+
+The player's path between two readings counts as a line, so a fast swipe through a ring is not missed. Esc is taken over only while a race is on.
+
+## The trail picture
+
+Lines are added up as light, so places you pass often glow brighter. Colour runs from the first sample of the day to the last. The distance assumes 96 dots per inch at 100% scaling, so it is an estimate.
 
 ## Drawing
 
-Every visible thing is its own small see-through window that mouse clicks pass through. Moving a small window is cheap, while redrawing a full-screen one 60 times a second is not. The shapes are drawn in code, so there are no image files to ship.
+Every visible thing is its own small see-through window that mouse clicks pass through. Moving a small window is cheap, while redrawing a full-screen one 60 times a second is not. The shapes are drawn in code at the scale of the monitor they are on.
