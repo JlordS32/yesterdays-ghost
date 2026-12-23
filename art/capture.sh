@@ -52,7 +52,7 @@ gif() {
 case $scene in
 haunt)
     offset=73000 fakes 1
-    printf 'ghost=on\nsize=large\n' >"$out/data/settings.txt"
+    printf 'recording=on\nghost=on\nsize=large\n' >"$out/data/settings.txt"
     app
     hide_tray
     sleep 5
@@ -66,7 +66,7 @@ haunt)
     ;;
 race)
     fakes 1
-    echo "ghost=on" >"$out/data/settings.txt"
+    printf "recording=on\nghost=on\n" >"$out/data/settings.txt"
     mapfile -t rings < <("$tools/course" "$out/data")
     app
     hide_tray
@@ -82,7 +82,7 @@ race)
     ;;
 week)
     fakes 1 2 3 4
-    printf 'haunted-by=week\nsize=large\n' >"$out/data/settings.txt"
+    printf 'recording=on\nhaunted-by=week\nsize=large\n' >"$out/data/settings.txt"
     app
     sleep 6
     hide_tray

@@ -53,7 +53,7 @@ Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd>. The rings are your fastest st
   <img src="assets/readme/week.png" alt="Four ghosts in different colours on one desktop" width="800">
 </p>
 
-Pick **Haunted by**, then **The whole week at once**, and every day you have kept comes along in its own colour.
+Pick **Haunted by**, then **The whole week at once**, and every day you have kept comes along. The four colours take turns.
 
 ## Your day as a picture
 
@@ -61,13 +61,13 @@ Pick **Haunted by**, then **The whole week at once**, and every day you have kep
   <img src="assets/readme/trail.png" alt="A day of mouse movement drawn as glowing lines, with gold dots for clicks" width="800">
 </p>
 
-**Save a mouse trail picture** draws a whole day, from blue when you started to gold when you stopped, with how far your mouse went.
+**Save a mouse trail picture** draws a whole day, from blue when you started to gold when you stopped, with how far your mouse went. It is saved in your Pictures folder, which OneDrive may back up.
 
 ## The menu
 
 | | |
 | --- | --- |
-| **Hide for an hour** | For meetings. The ghost also hides by itself while an app is full screen. |
+| **Hide for an hour** | For meetings. While an app is full screen, the ghost hides and recording pauses by itself. |
 | **Haunted by** | Yesterday, you one minute ago, or the whole week |
 | **Looks** | Four colours, three sizes, trail on or off |
 | **Record my mouse** | Turn it off and the ghost by the clock falls asleep |
@@ -82,6 +82,10 @@ Where your mouse was, when you clicked, and the size of your screens. That's all
 It never records keys, window names, or what is on the screen. There is no internet code in the app. Recordings stay in `%LOCALAPPDATA%\YesterdaysGhost`, which holds the last seven days you used your PC. Older ones are deleted.
 
 A trail picture shows where you moved and clicked, but not what you clicked on.
+
+## Remove it
+
+Turn off **Start with Windows**, choose **Delete all recordings**, then **Quit**. Delete the app and the folder `%LOCALAPPDATA%\YesterdaysGhost`.
 
 ## Docs
 

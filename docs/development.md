@@ -42,4 +42,5 @@ The banner is set in Fredoka, copyright 2016 The Fredoka Project Authors, under 
 
 1. Raise the version in `Cargo.toml`, run `cargo build`, and update `CHANGELOG.md` and `docs/release-notes.md`.
 2. Commit and push `main`, and wait for the tests.
-3. Push a tag such as `v1.0.0`. GitHub tests again, builds the zip, and publishes the release.
+3. If a dependency changed, update `docs/third-party-licences.txt`, which goes in the zip.
+4. Push a tag such as `v1.0.0`. GitHub tests again, builds the zip, and publishes the release.

@@ -65,6 +65,12 @@ This happens when summer time ends, or when a wrong clock is corrected. The new 
 
 The newest seven recorded days are kept, counting today. The rule counts days instead of measuring age, and leaves days after today alone, so a wrong clock can't wipe everything. Only files whose name is exactly a date plus `.ghost` are ever deleted.
 
+### Settings
+
+`settings.txt` is written to a draft, flushed to the disk, and then renamed over the old one. If the file is ever damaged and doesn't say whether to record, recording stays off until you turn it on.
+
+"Start with Windows" also reads the switch Task Manager keeps, so the tick is only there when Windows will really start the app.
+
 ## Replaying
 
 "Yesterday" is the newest past day with something within 5 minutes of this time of day. So Monday can bring back Friday, and a late start yesterday doesn't mean an empty morning. When no day fits, the ghost is you, one minute ago.
@@ -79,7 +85,7 @@ The ghost hides while an app is full screen, using the same signal Windows uses 
 
 1. Pauses longer than 250 ms are cut to 250 ms.
 2. Clicks closer than 120 px to the last ring, or off every screen, are skipped.
-3. The fastest streak of nine rings becomes the course. Four is the fewest.
+3. The fastest streak of nine rings becomes the course. Four is the fewest. A streak where two rings would cover each other is only used when there is no other.
 
 The course comes from the newest past day that has enough clicks, then from today, and then from a built-in practice course.
 

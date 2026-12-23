@@ -25,6 +25,11 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
       - run: ./tests/windows-smoke.ps1
         shell: pwsh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: smoke
+          path: smoke
       - name: Publish the download
         shell: pwsh
         env:
@@ -32,7 +37,7 @@ jobs:
         run: |
           $name = "yesterdays-ghost-$($env:GITHUB_REF_NAME.TrimStart('v'))-windows"
           New-Item -ItemType Directory $name | Out-Null
-          Copy-Item target/release/yesterdays-ghost.exe, docs/read-me-first.txt, LICENSE $name
+          Copy-Item target/release/yesterdays-ghost.exe, docs/read-me-first.txt, docs/third-party-licences.txt, LICENSE $name
           Compress-Archive $name "$name.zip"
           $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $name.zip" | Set-Content "$name.zip.sha256"

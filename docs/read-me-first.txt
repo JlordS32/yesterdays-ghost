@@ -12,6 +12,6 @@ It records where your mouse was and when you clicked, never keys or the screen.
 Recordings stay on this PC, in %LOCALAPPDATA%\YesterdaysGhost.
 
 To remove it, turn off Start with Windows, choose Delete all recordings, quit,
-and delete this folder.
+and delete this folder and %LOCALAPPDATA%\YesterdaysGhost.
 
 https://github.com/JlordS32/yesterdays-ghost
