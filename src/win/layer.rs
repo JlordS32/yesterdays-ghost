@@ -34,7 +34,14 @@ impl Canvas {
             let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
             assert!(!bitmap.is_null(), "Windows refused a {w}x{h} picture");
             let previous = SelectObject(dc, bitmap);
-            Canvas { dc, bitmap, previous, pixels: bits.cast(), w, h }
+            Canvas {
+                dc,
+                bitmap,
+                previous,
+                pixels: bits.cast(),
+                w,
+                h,
+            }
         }
     }
 
@@ -103,7 +110,16 @@ impl Layer {
                 null(),
             )
         };
-        Layer { hwnd, canvas: Canvas::of(image), placed: None }
+        Layer {
+            hwnd,
+            canvas: Canvas::of(image),
+            placed: None,
+        }
+    }
+
+    pub fn set(&mut self, image: &Image) {
+        self.canvas = Canvas::of(image);
+        self.placed = self.placed.map(|(x, y, _)| (x, y, 0));
     }
 
     pub fn size(&self) -> (f32, f32) {
@@ -111,7 +127,11 @@ impl Layer {
     }
 
     pub fn place(&mut self, x: f32, y: f32, alpha: f32) {
-        let spot = (x.round() as i32, y.round() as i32, (alpha * 255.0).round() as u8);
+        let spot = (
+            x.round() as i32,
+            y.round() as i32,
+            (alpha * 255.0).round() as u8,
+        );
         if spot.2 == 0 {
             return self.hide();
         }
@@ -128,8 +148,14 @@ impl Layer {
             UpdateLayeredWindow(
                 self.hwnd,
                 null_mut(),
-                &POINT { x: spot.0, y: spot.1 },
-                &SIZE { cx: self.canvas.w, cy: self.canvas.h },
+                &POINT {
+                    x: spot.0,
+                    y: spot.1,
+                },
+                &SIZE {
+                    cx: self.canvas.w,
+                    cy: self.canvas.h,
+                },
                 self.canvas.dc,
                 &POINT { x: 0, y: 0 },
                 0,
@@ -206,7 +232,12 @@ pub fn text_width(text: &str, height: f32) -> f32 {
 
 pub fn text_mask(text: &str, height: f32, w: i32, h: i32) -> Vec<u32> {
     let (mut canvas, font, text) = (Canvas::new(w, h), Font::new(height), wide(text));
-    let mut area = RECT { left: 0, top: 0, right: w, bottom: h };
+    let mut area = RECT {
+        left: 0,
+        top: 0,
+        right: w,
+        bottom: h,
+    };
     unsafe {
         let previous = SelectObject(canvas.dc, font.0);
         SetTextColor(canvas.dc, 0x00ff_ffff);

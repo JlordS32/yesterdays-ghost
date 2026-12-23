@@ -1,6 +1,7 @@
 [package]
 name = "yesterdays-ghost"
-version = "0.1.0"
+version = "0.9.0"
+repository = "https://github.com/JlordS32/yesterdays-ghost"
 edition = "2021"
 description = "A see-through ghost cursor that replays what your mouse did yesterday. You can race it."
 license = "MIT"
@@ -13,6 +14,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Security",
+  "Win32_System_Com",
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
@@ -28,3 +30,9 @@ opt-level = "s"
 lto = true
 panic = "abort"
 strip = true
+
+[dependencies]
+png = "0.17"
+
+[build-dependencies]
+winresource = "0.1"

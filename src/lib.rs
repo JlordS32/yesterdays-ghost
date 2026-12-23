@@ -1,4 +1,9 @@
+pub mod haunt;
 pub mod race;
+pub mod recorder;
+pub mod screens;
+pub mod settings;
 pub mod sprite;
 pub mod store;
 pub mod track;
+pub mod trail;

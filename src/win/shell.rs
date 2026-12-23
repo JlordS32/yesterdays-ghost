@@ -1,10 +1,11 @@
 use super::layer::Canvas;
 use super::{wide, WM_TRAY};
 use ghost::sprite::Image;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -14,6 +15,7 @@ const RUN_NAME: &str = "YesterdaysGhost";
 
 pub struct Tray {
     data: NOTIFYICONDATAW,
+    added: bool,
 }
 
 impl Tray {
@@ -25,16 +27,27 @@ impl Tray {
         data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         data.uCallbackMessage = WM_TRAY;
         data.hIcon = icon(image);
-        let tray = Tray { data };
+        let mut tray = Tray { data, added: false };
         tray.add();
         tray
     }
 
-    pub fn add(&self) {
-        unsafe { Shell_NotifyIconW(NIM_ADD, &self.data) };
+    pub fn add(&mut self) {
+        self.added = unsafe { Shell_NotifyIconW(NIM_ADD, &self.data) } != 0;
+    }
+
+    pub fn draw(&mut self, image: &Image) {
+        let old = std::mem::replace(&mut self.data.hIcon, icon(image));
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &self.data);
+            DestroyIcon(old);
+        }
     }
 
     pub fn tip(&mut self, text: &str) {
+        if !self.added {
+            self.add();
+        }
         let mut tip = [0; 128];
         for (slot, unit) in tip[..127].iter_mut().zip(text.encode_utf16()) {
             *slot = unit;
@@ -57,7 +70,11 @@ impl Drop for Tray {
 
 fn icon(image: &Image) -> HICON {
     let side = image.w.max(image.h);
-    let mut square = Image { w: side, h: side, px: vec![0; (side * side) as usize] };
+    let mut square = Image {
+        w: side,
+        h: side,
+        px: vec![0; (side * side) as usize],
+    };
     let left = (side - image.w) / 2;
     for y in 0..image.h {
         for x in 0..image.w {
@@ -80,19 +97,46 @@ fn icon(image: &Image) -> HICON {
     }
 }
 
-pub struct Item {
-    pub id: usize,
-    pub text: &'static str,
-    pub ticked: bool,
+pub enum Entry<T> {
+    Item {
+        act: T,
+        text: String,
+        ticked: bool,
+    },
+    Group {
+        text: &'static str,
+        entries: Vec<Entry<T>>,
+    },
+    Line,
 }
 
-pub fn menu(hwnd: HWND, items: &[Item]) -> usize {
+fn fill<T: Copy>(menu: HMENU, entries: &[Entry<T>], acts: &mut Vec<T>) {
+    for entry in entries {
+        unsafe {
+            match entry {
+                Entry::Item { act, text, ticked } => {
+                    acts.push(*act);
+                    let flags = MF_STRING | if *ticked { MF_CHECKED } else { 0 };
+                    AppendMenuW(menu, flags, acts.len(), wide(text).as_ptr());
+                }
+                Entry::Group { text, entries } => {
+                    let inner = CreatePopupMenu();
+                    fill(inner, entries, acts);
+                    AppendMenuW(menu, MF_POPUP, inner as usize, wide(text).as_ptr());
+                }
+                Entry::Line => {
+                    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+                }
+            }
+        }
+    }
+}
+
+pub fn menu<T: Copy>(hwnd: HWND, entries: &[Entry<T>]) -> Option<T> {
+    let mut acts = Vec::new();
     unsafe {
         let menu = CreatePopupMenu();
-        for item in items {
-            let flags = MF_STRING | if item.ticked { MF_CHECKED } else { 0 };
-            AppendMenuW(menu, flags, item.id, wide(item.text).as_ptr());
-        }
+        fill(menu, entries, &mut acts);
         let mut at = POINT { x: 0, y: 0 };
         GetCursorPos(&mut at);
         SetForegroundWindow(hwnd);
@@ -100,17 +144,53 @@ pub fn menu(hwnd: HWND, items: &[Item]) -> usize {
         let picked = TrackPopupMenu(menu, flags, at.x, at.y, 0, hwnd, null());
         PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
-        picked as usize
+        acts.get((picked as usize).wrapping_sub(1)).copied()
     }
 }
 
-pub fn open_folder(dir: &Path) {
-    let _ = std::fs::create_dir_all(dir);
-    let dir = wide(&dir.to_string_lossy());
-    let open = wide("open");
+pub fn confirm(hwnd: HWND, question: &str) -> bool {
+    let style = MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST;
+    let (question, title) = (wide(question), wide("Yesterday's Ghost"));
+    unsafe { MessageBoxW(hwnd, question.as_ptr(), title.as_ptr(), style) == IDYES }
+}
+
+pub fn open(path: &Path) {
+    let (path, verb) = (wide(&path.to_string_lossy()), wide("open"));
     unsafe {
-        ShellExecuteW(null_mut(), open.as_ptr(), dir.as_ptr(), null(), null(), SW_SHOWNORMAL);
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            path.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        );
     }
+}
+
+pub fn pictures_dir() -> Option<PathBuf> {
+    let mut text = null_mut();
+    unsafe {
+        let found = SHGetKnownFolderPath(&FOLDERID_Pictures, 0, null_mut(), &mut text) == 0;
+        let path = found.then(|| {
+            let length = (0..).take_while(|&i| *text.add(i) != 0).count();
+            PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(
+                text, length,
+            )))
+        });
+        CoTaskMemFree(text.cast());
+        path
+    }
+}
+
+pub fn full_screen() -> bool {
+    let mut state = 0;
+    let known = unsafe { SHQueryUserNotificationState(&mut state) } == 0;
+    known
+        && matches!(
+            state,
+            QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
+        )
 }
 
 fn run_command() -> Vec<u16> {

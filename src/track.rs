@@ -57,12 +57,29 @@ pub fn next_move(samples: &[Sample], t: f64) -> Option<u32> {
         .map(|s| s.t)
 }
 
+pub fn active_near(samples: &[Sample], t: f64, within: f64) -> bool {
+    let next = samples.partition_point(|s| (s.t as f64) < t - within);
+    samples.get(next).is_some_and(|s| s.t as f64 <= t + within)
+}
+
+pub fn push_in_order(samples: &mut Vec<Sample>, new: Sample) {
+    if samples.last().is_some_and(|last| last.t > new.t) {
+        samples.truncate(samples.partition_point(|s| s.t <= new.t));
+    }
+    samples.push(new);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn at(t: u32, x: i16) -> Sample {
-        Sample { t, x, y: 0, click: false }
+        Sample {
+            t,
+            x,
+            y: 0,
+            click: false,
+        }
     }
 
     #[test]
@@ -98,5 +115,22 @@ mod tests {
         assert!(recent_click(&s, 600.0, 350.0).is_none());
         assert_eq!(next_move(&s, 200.0), Some(900));
         assert_eq!(next_move(&s, 900.0), None);
+    }
+
+    #[test]
+    fn a_clock_that_steps_back_replaces_what_came_after() {
+        let mut s = vec![at(100, 1), at(200, 2), at(300, 3)];
+        push_in_order(&mut s, at(200, 9));
+        push_in_order(&mut s, at(250, 10));
+        assert_eq!(s.iter().map(|s| s.x).collect::<Vec<_>>(), [1, 2, 9, 10]);
+    }
+
+    #[test]
+    fn knows_if_a_day_has_something_near_a_time() {
+        let s = [at(1000, 0), at(9000, 0)];
+        assert!(active_near(&s, 1500.0, 500.0));
+        assert!(!active_near(&s, 5000.0, 500.0));
+        assert!(active_near(&s, 8600.0, 500.0));
+        assert!(!active_near(&[], 0.0, 500.0));
     }
 }

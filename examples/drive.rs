@@ -2,7 +2,7 @@
 fn main() {
     use std::{mem::zeroed, thread::sleep, time::Duration};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     let key = |code: u16, flags| unsafe {
         let mut input: INPUT = zeroed();
@@ -42,10 +42,26 @@ fn main() {
                 wait(40);
                 button(MOUSEEVENTF_LEFTUP);
             }
+            ("rightclick", _) => {
+                button(MOUSEEVENTF_RIGHTDOWN);
+                wait(40);
+                button(MOUSEEVENTF_RIGHTUP);
+            }
+            ("menu", _) => unsafe {
+                let class: Vec<u16> = "YesterdaysGhostApp\0".encode_utf16().collect();
+                let app = FindWindowW(class.as_ptr(), std::ptr::null());
+                assert!(!app.is_null(), "the app is not running");
+                AllowSetForegroundWindow(ASFW_ANY);
+                PostMessageW(app, WM_APP + 1, 0, WM_RBUTTONUP as isize);
+                wait(500);
+            },
             ("keys", codes) => {
                 codes.iter().for_each(|c| key(*c as u16, 0));
                 wait(40);
-                codes.iter().rev().for_each(|c| key(*c as u16, KEYEVENTF_KEYUP));
+                codes
+                    .iter()
+                    .rev()
+                    .for_each(|c| key(*c as u16, KEYEVENTF_KEYUP));
             }
             _ => panic!("unknown step: {step}"),
         }

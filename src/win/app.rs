@@ -1,166 +1,286 @@
-use super::layer::{text_mask, text_width, Layer};
-use super::shell::{self, Item, Tray};
-use super::wide;
-use ghost::race::{Course, Phase, Race};
-use ghost::sprite::{self, GHOST_TIP, GOLD, PALE, RING_REACH};
+use super::banner::Banner;
+use super::contest::{Contest, Step};
+use super::layer::text_mask;
+use super::monitors::screens;
+use super::shell::{self, Entry, Tray};
+use super::spirit::Spirit;
+use super::{wide, LEAVE_KEY, RACE_KEY};
+use ghost::haunt::{choose, describe, Source, MINUTE_MS};
+use ghost::race::Course;
+use ghost::recorder::Recorder;
+use ghost::screens::{nearest, Screen};
+use ghost::settings::{Choice, Haunt, Keys, Look, Settings, Size};
+use ghost::sprite::{self, GOLD, GREY, WHITE};
 use ghost::store::{self, Day};
-use ghost::track::{ghost_at, next_move, position, recent_click, Sample, SAMPLE_GAP_MS};
+use ghost::track::Sample;
+use ghost::trail;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, POINT, SYSTEMTIME};
-use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const FIRST_DAY_DELAY_MS: f64 = 60_000.0;
 const SAVE_EVERY: Duration = Duration::from_secs(5);
-const TIP_EVERY: Duration = Duration::from_secs(1);
-const RIPPLE_MS: f64 = 400.0;
-const TRAIL: usize = 5;
-const TRAIL_STEP_MS: f64 = 35.0;
+const LOOK_AROUND_EVERY: Duration = Duration::from_secs(1);
+const SNOOZE_FOR: Duration = Duration::from_secs(60 * 60);
+const NOTE_FOR: Duration = Duration::from_secs(6);
+const BUSY_FOR: Duration = Duration::from_secs(3);
 const RINGS_APART: f32 = 120.0;
-const RESULT_FOR: Duration = Duration::from_secs(5);
 
-const RACE: usize = 1;
-const SHOW: usize = 2;
-const RECORD: usize = 3;
-const AUTOSTART: usize = 4;
-const FOLDER: usize = 5;
-const QUIT: usize = 6;
+const FAST_MS: u32 = 10;
+const CALM_MS: u32 = 50;
+const SLEEPY_MS: u32 = 500;
 
-const PAUSED: &str = "recording-off";
-const HIDDEN: &str = "ghost-hidden";
-
-struct Banner {
-    _layer: Layer,
-    text: String,
-    until: Option<Instant>,
-}
-
-struct RaceView {
-    race: Race,
-    rings: Vec<Layer>,
-    lit: usize,
-    over: Option<Instant>,
+#[derive(Clone, Copy)]
+pub enum Act {
+    Race,
+    Show,
+    Snooze,
+    HauntedBy(Haunt),
+    Wear(Look),
+    Resize(Size),
+    LeaveTrail,
+    Record,
+    Picture(Source),
+    Folder,
+    Forget,
+    RaceKeys(Keys),
+    Autostart,
+    Quit,
 }
 
 pub struct App {
     pub tray: Tray,
     pub taskbar_created: u32,
+    hwnd: HWND,
     dir: PathBuf,
-    scale: f32,
-    has_key: bool,
     started: Instant,
-    today: Day,
-    samples: Vec<Sample>,
-    saved: usize,
-    save_failed: bool,
-    past: Option<(Day, Vec<Sample>)>,
-    recording: bool,
-    showing: bool,
+    screens: Vec<Screen>,
+    settings: Settings,
+    keys_taken: bool,
+    recorder: Recorder,
+    past: Vec<(Day, Vec<Sample>)>,
+    sources: Vec<Source>,
+    spirits: Vec<Spirit>,
+    snoozed_until: Option<Instant>,
+    full_screen: bool,
     held: [bool; 2],
-    ghost: Layer,
-    trail: Vec<Layer>,
-    ripple: Layer,
-    banner: Option<Banner>,
-    race: Option<RaceView>,
+    mouse: Option<(i32, i32)>,
+    mouse_moved: Instant,
+    banner: Banner,
+    contest: Option<Contest>,
+    contest_day: Option<Day>,
     next_save: Instant,
-    next_tip: Instant,
+    next_look: Instant,
+    pause: u32,
 }
 
 fn local_now() -> (Day, u32) {
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
     unsafe { GetLocalTime(&mut t) };
-    let day = Day { year: t.wYear, month: t.wMonth as u8, day: t.wDay as u8 };
+    let day = Day {
+        year: t.wYear,
+        month: t.wMonth as u8,
+        day: t.wDay as u8,
+    };
     let minutes = t.wHour as u32 * 60 + t.wMinute as u32;
-    let ms = (minutes * 60 + t.wSecond as u32) * 1000 + t.wMilliseconds as u32;
-    (day, ms)
+    (
+        day,
+        (minutes * 60 + t.wSecond as u32) * 1000 + t.wMilliseconds as u32,
+    )
 }
 
-fn clock(ms: u32) -> String {
-    let minutes = ms / 60_000;
-    let hour = minutes / 60;
-    let half = if hour < 12 { "AM" } else { "PM" };
-    format!("{}:{:02} {half}", (hour + 11) % 12 + 1, minutes % 60)
+fn day_owner(day: Day, today: Day) -> String {
+    match day.name_from(today) {
+        name if name.ends_with("ago") => format!("you from {name}"),
+        name => format!("{name}'s you"),
+    }
 }
 
-fn on_a_screen(s: &Sample) -> bool {
-    let at = POINT { x: s.x as i32, y: s.y as i32 };
-    !unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONULL) }.is_null()
+fn item(act: Act, text: impl Into<String>, ticked: bool) -> Entry<Act> {
+    Entry::Item {
+        act,
+        text: text.into(),
+        ticked,
+    }
+}
+
+fn choices<T: Choice>(current: T, act: fn(T) -> Act) -> impl Iterator<Item = Entry<Act>> {
+    T::ALL
+        .iter()
+        .map(move |c| item(act(c.0), c.2, c.0 == current))
 }
 
 impl App {
-    pub fn new(hwnd: HWND, scale: f32, has_key: bool) -> App {
+    pub fn new(hwnd: HWND) -> App {
         let dir = store::default_dir();
-        store::forget_old(&dir);
         let (today, _) = local_now();
-        let samples = store::load(&dir, today);
-        let ghost = sprite::ghost(scale);
+        store::forget_old(&dir, today);
+        let screens = screens();
+        let saved = Settings::load(&dir);
+        let first_time = saved.is_none();
+        let settings = saved.unwrap_or_default();
+        let now = Instant::now();
         let mut app = App {
-            tray: Tray::new(hwnd, &ghost),
+            tray: Tray::new(hwnd, &sprite::ghost(1.0, GREY, true)),
             taskbar_created: unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) },
-            scale,
-            has_key,
-            started: Instant::now(),
-            today,
-            saved: samples.len(),
-            samples,
-            save_failed: false,
-            past: store::last_day_before(&dir, today),
-            recording: !dir.join(PAUSED).exists(),
-            showing: !dir.join(HIDDEN).exists(),
+            hwnd,
+            started: now,
+            recorder: Recorder::new(dir.clone(), today, screens.clone()),
+            past: store::days_before(&dir, today, &screens),
+            screens,
+            settings,
+            keys_taken: false,
+            sources: Vec::new(),
+            spirits: Vec::new(),
+            snoozed_until: None,
+            full_screen: false,
             held: [false; 2],
-            ghost: Layer::new(&ghost),
-            trail: (0..TRAIL).map(|_| Layer::new(&sprite::dot(scale))).collect(),
-            ripple: Layer::new(&sprite::ripple(scale)),
-            banner: None,
-            race: None,
-            next_save: Instant::now() + SAVE_EVERY,
-            next_tip: Instant::now(),
+            mouse: None,
+            mouse_moved: now,
+            banner: Banner::default(),
+            contest: None,
+            contest_day: None,
+            next_save: now + SAVE_EVERY,
+            next_look: now,
+            pause: 0,
             dir,
         };
-        let hello = app.status();
-        app.say(&hello, Some(Duration::from_secs(6)));
+        app.settings.save(&app.dir);
+        app.dress();
+        app.grab_race_keys();
+        app.look_around();
+        if first_time {
+            app.banner.queue(
+                "Hi, I'm your ghost. I copy your mouse, one minute late",
+                NOTE_FOR,
+            );
+            app.banner
+                .queue("Tomorrow I'll be you from today", NOTE_FOR);
+            if !app.keys_taken {
+                let text = format!("Press {} to race me", app.settings.keys.label());
+                app.banner.queue(&text, NOTE_FOR);
+            }
+        } else {
+            let status = app.status();
+            app.banner.queue(&status, NOTE_FOR);
+        }
+        if app.keys_taken {
+            app.explain_taken_keys();
+        }
         app
     }
 
-    pub fn tick(&mut self) {
+    fn explain_taken_keys(&mut self) {
+        let keys = self.settings.keys.label();
+        let text =
+            format!("Another app uses {keys}. Pick other race keys from my menu by the clock");
+        self.banner.queue(&text, NOTE_FOR);
+    }
+
+    fn main_screen(&self) -> Screen {
+        let fallback = Screen {
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 720,
+            scale: 1.0,
+        };
+        self.screens.first().copied().unwrap_or(fallback)
+    }
+
+    fn dress(&mut self) {
+        self.spirits.clear();
+        let color = if self.settings.recording {
+            sprite::tint(self.settings.look)
+        } else {
+            GREY
+        };
+        self.tray
+            .draw(&sprite::ghost(1.0, color, self.settings.recording));
+    }
+
+    fn grab_race_keys(&mut self) {
+        let (extra, key) = match self.settings.keys {
+            Keys::CtrlAltG => (MOD_ALT, b'G' as u32),
+            Keys::CtrlShiftG => (MOD_SHIFT, b'G' as u32),
+            Keys::CtrlAltF9 => (MOD_ALT, VK_F9 as u32),
+            Keys::Off => (0, 0),
+        };
+        unsafe {
+            UnregisterHotKey(self.hwnd, RACE_KEY);
+            self.keys_taken = key != 0
+                && RegisterHotKey(self.hwnd, RACE_KEY, MOD_CONTROL | extra | MOD_NOREPEAT, key)
+                    == 0;
+        }
+    }
+
+    pub fn tick(&mut self) -> Option<u32> {
         let (day, ms) = local_now();
-        if day != self.today {
-            self.save();
-            self.today = day;
-            self.samples = store::load(&self.dir, day);
-            self.saved = self.samples.len();
-            self.past = store::last_day_before(&self.dir, day);
-            store::forget_old(&self.dir);
-        }
-        let mut at = POINT { x: 0, y: 0 };
-        let mouse = (unsafe { GetCursorPos(&mut at) } != 0).then_some(at);
-        if let Some(at) = mouse {
-            self.record(ms, at);
-        }
         let now = Instant::now();
+        if day != self.recorder.day {
+            self.recorder.turn_to(day);
+            store::forget_old(&self.dir, day);
+            self.past = store::days_before(&self.dir, day, &self.screens);
+            self.next_look = now;
+        }
+        if now >= self.next_look {
+            self.next_look = now + LOOK_AROUND_EVERY;
+            self.look_around();
+        }
+        self.watch_mouse(ms);
         if now >= self.next_save {
             self.next_save = now + SAVE_EVERY;
             self.save();
         }
-        if now >= self.next_tip {
-            self.next_tip = now + TIP_EVERY;
-            let status = self.status();
-            self.tray.tip(&status);
-        }
-        if self.race.is_some() {
-            self.run_race(mouse);
+        let main = self.main_screen();
+        let haunting = if self.contest.is_some() {
+            self.run_contest();
+            true
         } else {
-            self.haunt(ms);
-        }
-        if self.banner.as_ref().is_some_and(|b| b.until.is_some_and(|u| now >= u)) {
-            self.banner = None;
-        }
+            self.banner.tick(&main);
+            self.haunt(ms)
+        };
+        let pause = if haunting || self.banner.busy() || self.mouse_moved.elapsed() < BUSY_FOR {
+            FAST_MS
+        } else if self.settings.recording || self.settings.showing {
+            CALM_MS
+        } else {
+            SLEEPY_MS
+        };
+        (std::mem::replace(&mut self.pause, pause) != pause).then_some(pause)
     }
 
-    fn record(&mut self, t: u32, at: POINT) {
+    fn look_around(&mut self) {
+        let screens = screens();
+        if screens != self.screens && !screens.is_empty() {
+            self.leave_race();
+            self.recorder.use_screens(screens.clone());
+            self.past = store::days_before(&self.dir, self.recorder.day, &screens);
+            self.screens = screens;
+        }
+        self.full_screen = shell::full_screen();
+        if self
+            .snoozed_until
+            .is_some_and(|until| Instant::now() >= until)
+        {
+            self.snoozed_until = None;
+        }
+        let (_, ms) = local_now();
+        self.sources = choose(self.settings.haunt, &self.past, ms as f64);
+        let status = self.status();
+        self.tray.tip(&status);
+    }
+
+    fn watch_mouse(&mut self, t: u32) {
+        let mut at = POINT { x: 0, y: 0 };
+        let seen = unsafe { GetCursorPos(&mut at) } != 0;
+        let mouse = seen.then_some((at.x, at.y));
+        if mouse != self.mouse {
+            self.mouse = mouse;
+            self.mouse_moved = Instant::now();
+        }
         let mut click = false;
         for (held, key) in self.held.iter_mut().zip([VK_LBUTTON, VK_RBUTTON]) {
             let state = unsafe { GetAsyncKeyState(key as i32) };
@@ -168,228 +288,324 @@ impl App {
             click |= !*held && (down || state & 1 != 0);
             *held = down;
         }
-        let limit = i16::MIN as i32..=i16::MAX as i32;
-        if !self.recording || !limit.contains(&at.x) || !limit.contains(&at.y) {
-            return;
-        }
-        let new = Sample { t, x: at.x as i16, y: at.y as i16, click };
-        let wanted = self.samples.last().is_none_or(|last| {
-            let moved = (last.x, last.y) != (new.x, new.y);
-            t >= last.t && (click || moved && t - last.t >= SAMPLE_GAP_MS)
-        });
-        if wanted {
-            self.samples.push(new);
+        let fits = i16::try_from(at.x).ok().zip(i16::try_from(at.y).ok());
+        if let Some((x, y)) = fits.filter(|_| seen && self.settings.recording && !self.full_screen)
+        {
+            let uptime = self.started.elapsed().as_millis() as u64;
+            self.recorder.see(Sample { t, x, y, click }, uptime);
         }
     }
 
     pub fn save(&mut self) {
-        match store::append(&self.dir, self.today, &self.samples[self.saved..]) {
-            Ok(()) => {
-                self.saved = self.samples.len();
-                self.save_failed = false;
-            }
-            Err(_) => self.save_failed = true,
-        }
+        self.recorder.save();
     }
 
-    fn source(&self, ms: u32) -> (&[Sample], f64) {
-        match &self.past {
-            Some((_, samples)) => (samples, ms as f64),
-            None => (&self.samples, ms as f64 - FIRST_DAY_DELAY_MS),
-        }
+    fn hidden(&self) -> bool {
+        !self.settings.showing || self.full_screen || self.snoozed_until.is_some()
     }
 
-    fn haunt(&mut self, ms: u32) {
-        let (samples, t) = self.source(ms);
-        let spot = ghost_at(samples, t).filter(|_| self.showing);
-        let Some(spot) = spot else {
-            return self.vanish();
-        };
-        let trail: Vec<_> = (1..=TRAIL)
-            .filter_map(|i| position(samples, t - i as f64 * TRAIL_STEP_MS))
-            .collect();
-        let click = recent_click(samples, t, RIPPLE_MS).copied();
-        self.draw_ghost((spot.x, spot.y), spot.alpha);
-        for (i, (layer, at)) in self.trail.iter_mut().zip(trail).enumerate() {
-            let moving = (at.0 - spot.x).hypot(at.1 - spot.y) > 4.0 * self.scale;
-            let fade = 1.0 - (i + 1) as f32 / (TRAIL + 1) as f32;
-            layer.center(at.0, at.1, if moving { spot.alpha * fade } else { 0.0 });
+    fn haunt(&mut self, ms: u32) -> bool {
+        if self.hidden() {
+            self.spirits.clear();
+            return false;
         }
-        match click {
-            Some(c) => {
-                let fade = 1.0 - (t - c.t as f64) / RIPPLE_MS;
-                self.ripple.center(c.x as f32, c.y as f32, fade as f32);
-            }
-            None => self.ripple.hide(),
+        while self.spirits.len() > self.sources.len() {
+            self.spirits.pop();
         }
-    }
-
-    fn draw_ghost(&mut self, (x, y): (f32, f32), alpha: f32) {
-        let tip = (GHOST_TIP.0 * self.scale, GHOST_TIP.1 * self.scale);
-        self.ghost.place(x - tip.0, y - tip.1, alpha);
-    }
-
-    fn vanish(&mut self) {
-        self.ghost.hide();
-        self.ripple.hide();
-        self.trail.iter_mut().for_each(Layer::hide);
-    }
-
-    pub fn toggle_race(&mut self) {
-        self.vanish();
-        self.banner = None;
-        if self.race.take().is_some() {
-            return;
+        while self.spirits.len() < self.sources.len() {
+            let mine = Look::ALL
+                .iter()
+                .position(|c| c.0 == self.settings.look)
+                .unwrap_or(0);
+            let look = Look::ALL[(mine + self.spirits.len()) % Look::ALL.len()].0;
+            self.spirits
+                .push(Spirit::new(sprite::tint(look), self.settings.trail));
         }
-        let samples = self.past.as_ref().map_or(&self.samples, |(_, s)| s);
-        let course = Course::build(samples, RINGS_APART * self.scale, on_a_screen)
-            .or_else(|| Course::build(&self.samples, RINGS_APART * self.scale, on_a_screen));
-        let Some(course) = course else {
-            let text = "Not enough clicks to race yet. Use your PC for a bit, then try again.";
-            return self.say(text, Some(RESULT_FOR));
-        };
-        let rings = (0..course.rings.len()).map(|i| self.ring(i, i == 0)).collect();
-        self.race = Some(RaceView { race: Race::new(course), rings, lit: 0, over: None });
-    }
-
-    fn ring(&self, index: usize, lit: bool) -> Layer {
-        let mut image = sprite::ring(self.scale, if lit { GOLD } else { PALE });
-        let (text, size) = match index {
-            0 => ("Start".to_string(), 15.0),
-            n => (n.to_string(), 24.0),
-        };
-        let mask = text_mask(&text, size * self.scale, image.w, image.h);
-        sprite::stamp(&mut image, &mask, (1.0, 1.0, 1.0));
-        Layer::new(&image)
-    }
-
-    fn run_race(&mut self, mouse: Option<POINT>) {
-        let Some(mut view) = self.race.take() else {
-            return;
-        };
-        let now = self.started.elapsed().as_millis() as u64;
-        if let Some(at) = mouse {
-            view.race.update(now, (at.x as f32, at.y as f32), RING_REACH * self.scale);
-        }
-        let next = view.race.next;
-        if view.lit != next {
-            view.lit = next;
-            if next < view.rings.len() {
-                view.rings[next] = self.ring(next, true);
-            }
-        }
-        for (i, (layer, at)) in view.rings.iter_mut().zip(&view.race.course.rings).enumerate().rev() {
-            let alpha = match i.checked_sub(next) {
-                None => 0.0,
-                Some(0) => 1.0,
-                Some(1) => 0.75,
-                Some(_) => 0.45,
+        let (screens, size) = (&self.screens, self.settings.size.factor());
+        let scale =
+            |x: f32, y: f32| nearest(screens, x as i32, y as i32).map_or(1.0, |s| s.scale) * size;
+        let mut anyone = false;
+        for (spirit, source) in self.spirits.iter_mut().zip(&self.sources) {
+            anyone |= match *source {
+                Source::Past(i) => spirit.follow(&self.past[i].1, ms as f64, scale),
+                Source::Today => {
+                    spirit.follow(&self.recorder.samples, ms as f64 - MINUTE_MS, scale)
+                }
             };
-            layer.center(at.0, at.1, alpha);
         }
-        self.draw_ghost(view.race.ghost(now), 1.0);
-
-        let who = if self.past.is_some() { "Past you" } else { "Earlier you" };
-        match view.race.phase {
-            Phase::Ready => self.say("Rest your mouse on Start", None),
-            Phase::Countdown { .. } => {
-                let left = view.race.seconds_to_go(now).unwrap_or(0).max(1);
-                self.say(&format!("Touch the rings in order. {left}"), None);
-            }
-            Phase::Running { .. } => self.banner = None,
-            Phase::Won { ahead_ms } => {
-                let text = format!("You beat {} by {:.1} s", who.to_lowercase(), ahead_ms as f32 / 1000.0);
-                self.say(&text, None);
-            }
-            Phase::Lost { rings_left: 1 } => self.say(&format!("{who} won. 1 ring to go"), None),
-            Phase::Lost { rings_left } => self.say(&format!("{who} won. {rings_left} rings to go"), None),
-        }
-        if matches!(view.race.phase, Phase::Won { .. } | Phase::Lost { .. }) {
-            let over = *view.over.get_or_insert_with(Instant::now);
-            if over.elapsed() >= RESULT_FOR {
-                self.banner = None;
-                self.vanish();
-                return;
-            }
-        }
-        self.race = Some(view);
+        anyone
     }
 
-    fn say(&mut self, text: &str, lasts: Option<Duration>) {
-        if self.banner.as_ref().is_some_and(|b| b.text == text) {
-            return;
+    fn best_file(&self) -> PathBuf {
+        self.dir.join("best.run")
+    }
+
+    fn pick_course(&self) -> (Course, String, Option<Day>) {
+        let apart = RINGS_APART * self.main_screen().scale;
+        let seen = |s: &Sample| {
+            self.screens
+                .iter()
+                .any(|m| m.contains(s.x as i32, s.y as i32))
+        };
+        for (day, samples) in &self.past {
+            let Some(course) = Course::build(samples, apart, seen) else {
+                continue;
+            };
+            let best = std::fs::read(self.best_file())
+                .ok()
+                .and_then(|b| Course::read(&b));
+            return match best {
+                Some((d, best)) if d == *day && best.rings == course.rings => {
+                    (best, "your best run".into(), Some(*day))
+                }
+                _ => (course, day_owner(*day, self.recorder.day), Some(*day)),
+            };
         }
-        let height = 20.0 * self.scale;
-        let mut image = sprite::pill(text_width(text, height) / self.scale + 56.0, 48.0, self.scale);
-        let mask = text_mask(text, height, image.w, image.h);
-        sprite::stamp(&mut image, &mask, (1.0, 1.0, 1.0));
-        let mut layer = Layer::new(&image);
-        let middle = unsafe { GetSystemMetrics(SM_CXSCREEN) } as f32 / 2.0;
-        layer.center(middle, 72.0 * self.scale, 1.0);
-        let until = lasts.map(|d| Instant::now() + d);
-        self.banner = Some(Banner { _layer: layer, text: text.into(), until });
+        match Course::build(&self.recorder.samples, apart, seen) {
+            Some(course) => (course, "today's you".into(), None),
+            None => (
+                Course::practice(&self.main_screen()),
+                "the practice ghost".into(),
+                None,
+            ),
+        }
+    }
+
+    pub fn race_key(&mut self) {
+        if self.contest.as_ref().is_some_and(|c| !c.over()) {
+            return self.leave_race();
+        }
+        self.leave_race();
+        self.spirits.clear();
+        let (course, rival, day) = self.pick_course();
+        let color = if rival == "your best run" {
+            GOLD
+        } else {
+            sprite::tint(self.settings.look)
+        };
+        self.contest_day = day;
+        self.contest = Some(Contest::new(course, rival, color, &self.screens));
+        unsafe { RegisterHotKey(self.hwnd, LEAVE_KEY, MOD_NOREPEAT, VK_ESCAPE as u32) };
+    }
+
+    pub fn leave_race(&mut self) {
+        if self.contest.take().is_some() {
+            self.banner.clear();
+            unsafe { UnregisterHotKey(self.hwnd, LEAVE_KEY) };
+        }
+    }
+
+    fn run_contest(&mut self) {
+        let Some(contest) = &mut self.contest else {
+            return;
+        };
+        let step = contest.tick(self.mouse.map(|(x, y)| (x as f32, y as f32)));
+        let text = match step {
+            Step::Quiet => return,
+            Step::Done => return self.leave_race(),
+            Step::Say(text) => text,
+            Step::Lost(news) => news + &self.rematch(),
+            Step::Won { best, news } => {
+                if let Some(day) = self.contest_day {
+                    let _ = store::write_whole(&self.best_file(), &best.write(day));
+                }
+                let streak = self.settings.won(self.recorder.day);
+                self.settings.save(&self.dir);
+                let row = if streak > 1 {
+                    format!(". {streak} days in a row")
+                } else {
+                    String::new()
+                };
+                news + &row + &self.rematch()
+            }
+        };
+        if text.is_empty() {
+            return self.banner.clear();
+        }
+        if let Some(contest) = &self.contest {
+            let spots = contest.spots();
+            let screen = nearest(&self.screens, spots[0].0 as i32, spots[0].1 as i32)
+                .copied()
+                .unwrap_or(self.main_screen());
+            self.banner.hold(&text, &screen, spots);
+        }
+    }
+
+    fn rematch(&self) -> String {
+        if self.keys_taken || self.settings.keys == Keys::Off {
+            return String::new();
+        }
+        format!(". {} for a rematch", self.settings.keys.label())
     }
 
     fn status(&self) -> String {
-        if self.save_failed {
+        if self.recorder.failed {
             return "Can't save recordings. Is the disk full?".into();
         }
         let (_, ms) = local_now();
-        let Some((day, samples)) = &self.past else {
-            return match self.recording {
-                true => "No yesterday yet, so your ghost is you one minute ago".into(),
-                false => "Recording is off".into(),
-            };
+        let ghost = if !self.settings.showing {
+            "Your ghost is hidden".into()
+        } else if self.snoozed_until.is_some() {
+            "Your ghost is hidden for an hour".into()
+        } else if self.full_screen {
+            "Your ghost hides while an app is full screen".into()
+        } else {
+            describe(&self.sources, &self.past, self.recorder.day, ms as f64)
         };
-        let name = day.name_from(self.today);
-        let off = if self.recording { "" } else { ". Recording is off" };
-        let here = ghost_at(samples, ms as f64).is_some();
-        match next_move(samples, ms as f64) {
-            _ if here => format!("Your ghost from {name} is here{off}"),
-            Some(t) => format!("Your ghost from {name} is back at {}{off}", clock(t)),
-            None => format!("Your ghost from {name} is done for today{off}"),
-        }
+        let off = if self.settings.recording {
+            ""
+        } else {
+            ". Recording is off"
+        };
+        ghost + off
     }
 
-    pub fn menu(&self) -> Vec<Item> {
-        let race = match (self.race.is_some(), self.has_key) {
-            (true, true) => "Stop the race\tCtrl+Alt+G",
-            (true, false) => "Stop the race",
-            (false, true) => "Race your ghost\tCtrl+Alt+G",
-            (false, false) => "Race your ghost",
+    pub fn menu(&self) -> Vec<Entry<Act>> {
+        let s = &self.settings;
+        let racing = self.contest.as_ref().is_some_and(|c| !c.over());
+        let race = if racing {
+            "Leave the race"
+        } else {
+            "Race your ghost"
         };
-        let item = |id, text, ticked| Item { id, text, ticked };
+        let keys = match s.keys {
+            Keys::Off => String::new(),
+            _ if self.keys_taken => String::new(),
+            keys => format!("\t{}", keys.label()),
+        };
+        let snooze = if self.snoozed_until.is_some() {
+            "Come back now"
+        } else {
+            "Hide for an hour"
+        };
+        let mut pictures = vec![item(Act::Picture(Source::Today), "Today so far", false)];
+        pictures.extend(self.past.iter().enumerate().map(|(i, (day, _))| {
+            let mut name = day.name_from(self.recorder.day);
+            name[..1].make_ascii_uppercase();
+            item(Act::Picture(Source::Past(i)), name, false)
+        }));
+        let mut looks: Vec<_> = choices(s.look, Act::Wear).collect();
+        looks.push(Entry::Line);
+        looks.extend(choices(s.size, Act::Resize));
+        looks.push(Entry::Line);
+        looks.push(item(Act::LeaveTrail, "Leave a trail", s.trail));
         vec![
-            item(RACE, race, false),
-            item(SHOW, "Show the ghost", self.showing),
-            item(RECORD, "Record my mouse", self.recording),
-            item(AUTOSTART, "Start with Windows", shell::starts_with_windows()),
-            item(FOLDER, "Open recordings folder", false),
-            item(QUIT, "Quit", false),
+            item(Act::Race, format!("{race}{keys}"), false),
+            Entry::Line,
+            item(Act::Show, "Show the ghost", s.showing),
+            item(Act::Snooze, snooze, false),
+            Entry::Group {
+                text: "Haunted by",
+                entries: choices(s.haunt, Act::HauntedBy).collect(),
+            },
+            Entry::Group {
+                text: "Looks",
+                entries: looks,
+            },
+            Entry::Group {
+                text: "Save a mouse trail picture",
+                entries: pictures,
+            },
+            Entry::Line,
+            item(Act::Record, "Record my mouse", s.recording),
+            item(Act::Folder, "Open the recordings folder", false),
+            item(Act::Forget, "Delete all recordings...", false),
+            Entry::Line,
+            Entry::Group {
+                text: "Race keys",
+                entries: choices(s.keys, Act::RaceKeys).collect(),
+            },
+            item(
+                Act::Autostart,
+                "Start with Windows",
+                shell::starts_with_windows(),
+            ),
+            item(Act::Quit, "Quit", false),
         ]
     }
 
-    pub fn pick(&mut self, id: usize) -> bool {
-        match id {
-            RACE => self.toggle_race(),
-            SHOW => {
-                self.showing = !self.showing;
-                self.remember(HIDDEN, !self.showing);
+    pub fn pick(&mut self, act: Act) {
+        match act {
+            Act::Race => return self.race_key(),
+            Act::Show => {
+                self.settings.showing = !self.settings.showing;
+                self.snoozed_until = None;
             }
-            RECORD => {
-                self.recording = !self.recording;
-                self.remember(PAUSED, !self.recording);
+            Act::Snooze => {
+                self.snoozed_until = match self.snoozed_until {
+                    Some(_) => None,
+                    None => Some(Instant::now() + SNOOZE_FOR),
+                }
             }
-            AUTOSTART => shell::start_with_windows(!shell::starts_with_windows()),
-            FOLDER => shell::open_folder(&self.dir),
-            _ => {}
+            Act::HauntedBy(haunt) => self.settings.haunt = haunt,
+            Act::Wear(look) => self.settings.look = look,
+            Act::Resize(size) => self.settings.size = size,
+            Act::LeaveTrail => self.settings.trail = !self.settings.trail,
+            Act::Record => self.settings.recording = !self.settings.recording,
+            Act::Picture(source) => return self.save_picture(source),
+            Act::Folder => return shell::open(&self.dir),
+            Act::RaceKeys(keys) => {
+                self.settings.keys = keys;
+                self.grab_race_keys();
+                if self.keys_taken {
+                    self.explain_taken_keys();
+                }
+            }
+            Act::Autostart => shell::start_with_windows(!shell::starts_with_windows()),
+            Act::Forget | Act::Quit => {}
         }
-        id == QUIT
+        self.settings.save(&self.dir);
+        self.dress();
+        self.look_around();
     }
 
-    fn remember(&self, name: &str, set: bool) {
-        let path = self.dir.join(name);
-        let _ = std::fs::create_dir_all(&self.dir);
-        let _ = if set { std::fs::write(path, "") } else { std::fs::remove_file(path) };
+    pub fn forget(&mut self) {
+        self.leave_race();
+        self.recorder.forget();
+        self.past.clear();
+        self.sources.clear();
+        self.spirits.clear();
+        let _ = std::fs::remove_file(self.best_file());
+        let text = match store::forget_all(&self.dir) {
+            Ok(()) => "All recordings are deleted",
+            Err(_) => "Some recordings could not be deleted. Open the folder to see them",
+        };
+        self.banner.queue(text, NOTE_FOR);
+    }
+
+    fn save_picture(&mut self, source: Source) {
+        let (day, samples) = match source {
+            Source::Past(i) => match self.past.get(i) {
+                Some((day, samples)) => (*day, samples),
+                None => return,
+            },
+            Source::Today => (self.recorder.day, &self.recorder.samples),
+        };
+        let Some(mut image) = trail::picture(samples, &self.screens) else {
+            return self.banner.queue("No mouse trail to draw yet", NOTE_FOR);
+        };
+        let line = format!(
+            "{}   {}",
+            day.text(),
+            trail::stats(samples, &self.screens).text()
+        );
+        let top = ((image.h - trail::FOOTER) * image.w) as usize;
+        let mut footer = sprite::Image {
+            w: image.w,
+            h: trail::FOOTER,
+            px: image.px.split_off(top),
+        };
+        let mask = text_mask(&line, 46.0, footer.w, footer.h);
+        sprite::stamp(&mut footer, &mask, WHITE);
+        image.px.extend(footer.px);
+        let testing = std::env::var_os("GHOST_DIR").is_some();
+        let folder = shell::pictures_dir()
+            .filter(|_| !testing)
+            .unwrap_or(self.dir.clone());
+        let path = folder.join(format!("Mouse trail {}.png", day.text()));
+        match trail::write_png(&image, &path) {
+            Ok(()) => shell::open(&path),
+            Err(_) => self.banner.queue("Couldn't save the picture", NOTE_FOR),
+        }
     }
 }

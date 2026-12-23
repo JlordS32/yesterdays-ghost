@@ -1,9 +1,13 @@
+use ghost::settings::Look;
 use ghost::sprite;
 use std::io::Write;
 
 fn main() {
-    let scale = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(8.0);
-    let image = sprite::ghost(scale);
+    let scale = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8.0);
+    let image = sprite::ghost(scale, sprite::tint(Look::Frost), true);
     let mut out = format!(
         "P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
         image.w, image.h

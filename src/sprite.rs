@@ -1,16 +1,28 @@
+use crate::settings::Look;
+
 pub struct Image {
     pub w: i32,
     pub h: i32,
     pub px: Vec<u32>,
 }
 
-type Rgb = (f32, f32, f32);
+pub type Rgb = (f32, f32, f32);
 type Point = (f32, f32);
 
-const INK: Rgb = (0.10, 0.12, 0.27);
-const GHOST: Rgb = (0.80, 0.90, 1.0);
+pub const INK: Rgb = (0.10, 0.12, 0.27);
 pub const GOLD: Rgb = (1.0, 0.78, 0.2);
 pub const PALE: Rgb = (0.72, 0.84, 1.0);
+pub const GREY: Rgb = (0.72, 0.73, 0.76);
+pub const WHITE: Rgb = (1.0, 1.0, 1.0);
+
+pub fn tint(look: Look) -> Rgb {
+    match look {
+        Look::Frost => (0.80, 0.90, 1.0),
+        Look::Mint => (0.72, 0.96, 0.82),
+        Look::Peach => (1.0, 0.82, 0.70),
+        Look::Grape => (0.86, 0.78, 1.0),
+    }
+}
 
 impl Image {
     fn draw(w: f32, h: f32, scale: f32, shade: impl Fn(Point) -> (Rgb, f32)) -> Image {
@@ -33,7 +45,11 @@ pub fn pack((r, g, b): Rgb, a: f32) -> u32 {
 }
 
 fn mix(a: Rgb, b: Rgb, f: f32) -> Rgb {
-    (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f, a.2 + (b.2 - a.2) * f)
+    (
+        a.0 + (b.0 - a.0) * f,
+        a.1 + (b.1 - a.1) * f,
+        a.2 + (b.2 - a.2) * f,
+    )
 }
 fn cover(distance: f32, scale: f32) -> f32 {
     (0.5 - distance * scale).clamp(0.0, 1.0)
@@ -51,7 +67,11 @@ fn outline_distance(shape: &[Point], (x, y): Point) -> f32 {
         }
         a = b;
     }
-    if inside { -near } else { near }
+    if inside {
+        -near
+    } else {
+        near
+    }
 }
 pub const GHOST_TIP: Point = (3.0, 3.0);
 const LEAN: Point = (0.47, 0.883);
@@ -81,28 +101,32 @@ fn ghost_outline() -> Vec<Point> {
     right.chain(hem).chain(left).collect()
 }
 
-pub fn ghost(scale: f32) -> Image {
+pub fn ghost(scale: f32, body: Rgb, awake: bool) -> Image {
     let shape = ghost_outline();
     let eye = |(x, y): Point, across: f32| {
         let (cx, cy) = leaning(20.0, across);
         let (dx, dy) = (x - cx, y - cy);
         let (up, side) = (dx * LEAN.0 + dy * LEAN.1, dx * LEAN.1 - dy * LEAN.0);
-        side.hypot(up / 1.5) - 2.1
+        if awake {
+            side.hypot(up / 1.5) - 2.1
+        } else {
+            (side - side.clamp(-2.4, 2.4)).hypot(up) - 0.8
+        }
     };
     Image::draw(38.0, 48.0, scale, |p| {
         let d = outline_distance(&shape, p) - 1.0;
         let eyes = cover(eye(p, 4.6).min(eye(p, -4.6)), scale);
         let rim = cover(-(d + 1.6), scale);
-        let color = mix(mix(GHOST, INK, rim), INK, eyes);
+        let color = mix(mix(body, INK, rim), INK, eyes);
         let solid = 0.72 + 0.2 * rim.max(eyes);
         (color, cover(d, scale) * solid)
     })
 }
 
-pub fn dot(scale: f32) -> Image {
+pub fn dot(scale: f32, color: Rgb) -> Image {
     Image::draw(14.0, 14.0, scale, |(x, y)| {
         let d = (x - 7.0).hypot(y - 7.0) / 7.0;
-        (PALE, (1.0 - d).max(0.0).sqrt() * 0.7)
+        (color, (1.0 - d).max(0.0).sqrt() * 0.7)
     })
 }
 
@@ -152,7 +176,13 @@ mod tests {
 
     #[test]
     fn pixels_are_premultiplied() {
-        for image in [ghost(1.5), dot(1.0), ripple(2.0), ring(1.0, GOLD), pill(200.0, 44.0, 1.0)] {
+        for image in [
+            ghost(1.5, PALE, false),
+            dot(1.0, PALE),
+            ripple(2.0),
+            ring(1.0, GOLD),
+            pill(200.0, 44.0, 1.0),
+        ] {
             assert_eq!(image.px.len(), (image.w * image.h) as usize);
             for p in &image.px {
                 let a = p >> 24;
@@ -163,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_ghost_points_at_its_tip() {
-        let g = ghost(1.0);
+        let g = ghost(1.0, PALE, true);
         let first = g.px.iter().position(|p| p >> 24 > 100).unwrap() as i32;
         let (x, y) = (first % g.w, first / g.w);
         assert!((x - 3).abs() <= 1 && (y - 3).abs() <= 1, "{x},{y}");
@@ -171,7 +201,11 @@ mod tests {
 
     #[test]
     fn stamping_covers_fully_where_the_mask_is_white() {
-        let mut image = Image { w: 2, h: 1, px: vec![0, pack(INK, 0.5)] };
+        let mut image = Image {
+            w: 2,
+            h: 1,
+            px: vec![0, pack(INK, 0.5)],
+        };
         let before = image.px[1];
         stamp(&mut image, &[0x00ff_ffff, 0], (1.0, 1.0, 1.0));
         assert_eq!(image.px, [0xffff_ffff, before]);

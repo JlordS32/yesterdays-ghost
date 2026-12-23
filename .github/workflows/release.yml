@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - name: Check the tag matches the version
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME, version $version" }
+      - run: cargo test --locked
+      - run: cargo build --locked --release --bins --examples
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - run: ./tests/windows-smoke.ps1
+        shell: pwsh
+      - name: Publish the download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "yesterdays-ghost-$($env:GITHUB_REF_NAME.TrimStart('v'))-windows"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/release/yesterdays-ghost.exe, README.md, LICENSE $name
+          Compress-Archive $name "$name.zip"
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Set-Content "$name.zip.sha256"
+          gh release create $env:GITHUB_REF_NAME "$name.zip" "$name.zip.sha256" --title "Yesterday's Ghost $env:GITHUB_REF_NAME" --notes-file docs/release-notes.md
+          if ($LASTEXITCODE) { exit 1 }
