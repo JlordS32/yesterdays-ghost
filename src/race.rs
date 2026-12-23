@@ -36,20 +36,21 @@ impl Course {
             .enumerate()
             .filter(|(_, s)| s.click && visible(s))
         {
-            let far = stops.last().is_none_or(|&p| {
-                let p = &path[p];
-                (p.x as f32 - s.x as f32).hypot(p.y as f32 - s.y as f32) >= apart
-            });
-            if far {
+            if stops.last().is_none_or(|&p| gap(&path[p], s) >= apart) {
                 stops.push(i);
             }
         }
         if stops.len() < FEWEST_RINGS {
             return None;
         }
-        let best = stops
-            .windows(stops.len().min(RINGS))
-            .min_by_key(|w| path[w[w.len() - 1]].t - path[w[0]].t)?;
+        let best = stops.windows(stops.len().min(RINGS)).min_by_key(|w| {
+            let covered = w.iter().enumerate().any(|(n, &a)| {
+                w[n + 1..]
+                    .iter()
+                    .any(|&b| gap(&path[a], &path[b]) < apart / 2.0)
+            });
+            (covered, path[w[w.len() - 1]].t - path[w[0]].t)
+        })?;
         let (first, last) = (best[0], best[best.len() - 1]);
         let start = path[first].t;
         Some(Course {
@@ -237,6 +238,10 @@ fn at(t: u64, player: (f32, f32)) -> Sample {
     }
 }
 
+fn gap(a: &Sample, b: &Sample) -> f32 {
+    (a.x as f32 - b.x as f32).hypot(a.y as f32 - b.y as f32)
+}
+
 fn distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len = dx * dx + dy * dy;
@@ -288,6 +293,22 @@ mod tests {
             Course::build(&slow, 100.0, |_| true).unwrap().ghost_time(),
             750
         );
+    }
+
+    #[test]
+    fn prefers_a_streak_whose_rings_do_not_cover_each_other() {
+        let mut s: Vec<_> = (0..9)
+            .map(|i| click(i * 50, (i % 3) as i16 * 200))
+            .collect();
+        s.extend((0..9).map(|i| click(900_000 + i * 200, 3000 + i as i16 * 200)));
+        let c = Course::build(&s, 100.0, |_| true).unwrap();
+        for (n, a) in c.rings.iter().enumerate() {
+            assert!(c.rings[n + 1..].iter().all(|b| (a.0 - b.0).abs() >= 50.0));
+        }
+        let only: Vec<_> = (0..9)
+            .map(|i| click(i * 50, (i % 3) as i16 * 200))
+            .collect();
+        assert!(Course::build(&only, 100.0, |_| true).is_some());
     }
 
     #[test]

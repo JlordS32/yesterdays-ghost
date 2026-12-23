@@ -11,6 +11,8 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const RUN_NAME: &str = "YesterdaysGhost";
 
 pub struct Tray {
@@ -212,13 +214,35 @@ pub fn starts_with_windows() -> bool {
             &mut bytes,
         )
     } == 0;
-    found && value[..bytes as usize / 2] == run_command()[..]
+    found && value[..bytes as usize / 2] == run_command()[..] && !blocked_in_task_manager()
+}
+
+fn blocked_in_task_manager() -> bool {
+    let mut value = [0u8; 64];
+    let mut bytes = size_of_val(&value) as u32;
+    let found = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(APPROVED_KEY).as_ptr(),
+            wide(RUN_NAME).as_ptr(),
+            RRF_RT_REG_BINARY,
+            null_mut(),
+            value.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    } == 0;
+    found && value[0] & 1 == 1
 }
 
 pub fn start_with_windows(on: bool) {
     let (key, name, command) = (wide(RUN_KEY), wide(RUN_NAME), run_command());
     unsafe {
         if on {
+            RegDeleteKeyValueW(
+                HKEY_CURRENT_USER,
+                wide(APPROVED_KEY).as_ptr(),
+                name.as_ptr(),
+            );
             RegSetKeyValueW(
                 HKEY_CURRENT_USER,
                 key.as_ptr(),

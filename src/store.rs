@@ -205,7 +205,10 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let draft = path.with_extension("new");
-    fs::write(&draft, bytes)?;
+    let mut file = fs::File::create(&draft)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
     fs::rename(draft, path)
 }
 

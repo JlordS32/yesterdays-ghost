@@ -32,7 +32,7 @@ foreach ($back in 1..3) {
     & "$Built/examples/fake.exe" $data $now.AddDays(-$back).ToString("yyyy-MM-dd") $ms 10 $screen.Width $screen.Height
 }
 $rings = & "$Built/examples/course.exe" $data
-Set-Content "$data/settings.txt" "ghost=on"
+Set-Content "$data/settings.txt" "recording=on", "ghost=on"
 
 $app = Start-Process "$Built/yesterdays-ghost.exe" -PassThru
 Start-Sleep 4
@@ -62,6 +62,11 @@ Shot "6-week"
 Step "menu" "keys 38" "keys 38" "keys 13" "wait 500"
 $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 Check "start with Windows can be turned on" ((Get-ItemProperty $run).YesterdaysGhost -like "*yesterdays-ghost.exe*")
+$approved = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+if (-not (Test-Path $approved)) { New-Item $approved -Force | Out-Null }
+Set-ItemProperty $approved YesterdaysGhost ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
+Step "menu" "keys 38" "keys 38" "keys 13" "wait 500"
+Check "start with Windows undoes a block in Task Manager" ((Get-ItemProperty $run).YesterdaysGhost -and -not (Get-ItemProperty $approved).YesterdaysGhost)
 Step "menu" "keys 38" "keys 38" "keys 13" "wait 500"
 Check "start with Windows can be turned off" (-not (Get-ItemProperty $run).YesterdaysGhost)
 

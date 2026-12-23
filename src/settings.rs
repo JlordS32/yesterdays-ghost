@@ -1,5 +1,6 @@
 use crate::store::{write_whole, Day};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 pub trait Choice: Copy + PartialEq + Sized + 'static {
@@ -131,9 +132,11 @@ fn path(dir: &Path) -> PathBuf {
 
 impl Settings {
     pub fn load(dir: &Path) -> Option<Settings> {
-        fs::read_to_string(path(dir))
-            .ok()
-            .map(|text| Settings::read(&text))
+        match fs::read(path(dir)) {
+            Ok(bytes) => Some(Settings::read(&String::from_utf8_lossy(&bytes))),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(_) => Some(Settings::read("")),
+        }
     }
 
     pub fn save(&self, dir: &Path) {
@@ -151,7 +154,10 @@ impl Settings {
             "off" => Some(false),
             _ => None,
         };
-        let mut s = Settings::default();
+        let mut s = Settings {
+            recording: false,
+            ..Settings::default()
+        };
         for (name, value) in text.lines().filter_map(|l| l.split_once('=')) {
             let value = value.trim();
             match name.trim() {
@@ -220,9 +226,21 @@ mod tests {
     #[test]
     fn nonsense_falls_back_to_the_defaults() {
         assert_eq!(
-            Settings::read("look=plaid\nsize\nwin-streak=-3\n=\n"),
+            Settings::read("recording=on\nlook=plaid\nsize\nwin-streak=-3\n=\n"),
             Settings::default()
         );
+    }
+
+    #[test]
+    fn a_damaged_file_never_turns_recording_on() {
+        let dir = std::env::temp_dir().join(format!("ghost-damaged-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(Settings::load(&dir), None);
+        for damaged in [&b""[..], &[0; 40], &[0xff, 0xfe], b"look=mint\n"] {
+            fs::write(path(&dir), damaged).unwrap();
+            assert!(!Settings::load(&dir).unwrap().recording);
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

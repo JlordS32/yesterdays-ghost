@@ -59,7 +59,7 @@ impl Banner {
 
     fn show(&mut self, text: &str, screen: &Screen, avoid: &[(f32, f32)], until: Option<Instant>) {
         let room = screen.w as f32 / screen.scale - 40.0;
-        let wide = text_width(text, 100.0) * TEXT / 100.0 + MARK + 56.0;
+        let wide = text_width(text, TEXT * screen.scale) / screen.scale + MARK + 56.0;
         let scale = screen.scale * (room / wide).min(1.0);
         let mut image = sprite::pill(wide, HEIGHT, scale);
         let skip = (MARK * scale).round() as i32;
