@@ -28,6 +28,16 @@ Set `GHOST_DIR` to use another folder for recordings, settings and pictures whil
 - `cargo run --example logo 8 > ghost.pam` draws the ghost at 8 times its size.
 - `cargo run --example drive "glide 600 300 400" click menu "keys 27"` moves the real mouse, opens the app's menu and presses keys. Windows only.
 
+## Art
+
+The look is written down in [art-direction.md](art-direction.md). The sources of the README art are in `art/`, and everything is made on Linux from the app's own drawing code.
+
+1. `bash art/stills.sh` makes the banner, the logo, the icon and the made-up desktop. It needs Node with Playwright and Chromium, ImageMagick and Pillow.
+2. Build for Windows with `--bins --examples`, then `cargo build --examples` for the Linux helpers.
+3. `bash art/capture.sh haunt`, `race` or `week` records the real app under Wine on the made-up desktop with made-up recordings. It needs Wine, Xvfb, xcompmgr, feh, xdotool, ffmpeg and gifsicle. A second argument picks the display, and `WINEPREFIX` picks the Wine folder, so the three can run side by side. `week` also makes the trail picture.
+
+The banner is set in Fredoka, copyright 2016 The Fredoka Project Authors, under the [SIL Open Font License](../art/OFL.txt). The app itself uses Segoe UI.
+
 ## Releasing
 
 1. Raise the version in `Cargo.toml`, run `cargo build`, and update `CHANGELOG.md` and `docs/release-notes.md`.
