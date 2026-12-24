@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>A see-through ghost cursor that does today what your mouse did yesterday. You can race it.</b>
+  <b>A ghost cursor for Windows that does today what your mouse did yesterday. You can race it.</b>
 </p>
 
 <p align="center">
@@ -18,10 +18,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/haunt.gif" alt="A small ghost cursor wanders and clicks around a desktop while the real cursor works" width="800">
+  <img src="assets/readme/haunt.gif" alt="A see-through ghost cursor replays yesterday's mouse movement on a desktop while the real cursor works" width="800">
 </p>
 
 It's 10:42. Yesterday at 10:42 you were clicking around a spreadsheet. So is your ghost.
+
+Yesterday's Ghost is a free, open source app for Windows 10 and 11. It records your mouse movement and replays it a day later as a second, see-through cursor on your screen, like a desktop pet made out of you.
 
 ## Get it
 
